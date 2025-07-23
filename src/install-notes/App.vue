@@ -79,7 +79,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import "../styles";
-import { isFirefox } from "webext-detect-page";
+import { isFirefox } from "webext-detect";
 
 async function requestPermissions() {
     const permissionsToRequest = {

@@ -1,0 +1,54 @@
+name: Update site data
+
+# Weekly refresh of src/common/siteData/appleQuirks.json from apple/password-manager-resources.
+# The PR is only opened when the data changes. It is never merged automatically.
+
+on:
+  schedule:
+    - cron: "46 5 * * 6"
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Setup
+        run: npm ci
+
+      - name: Regenerate site data from the latest upstream commit
+        run: npm run update:site-data -- --commit latest
+
+      - name: Check whether the data changed
+        id: diff
+        run: |
+          if git diff --quiet -- src/common/siteData/appleQuirks.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open pull request
+        if: steps.diff.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8
+        with:
+          branch: automation/update-site-data
+          delete-branch: true
+          add-paths: src/common/siteData/appleQuirks.json
+          commit-message: "Update Apple site data"
+          title: "Update Apple site data (password rules and change-password URLs)"
+          body: |
+            Regenerated `src/common/siteData/appleQuirks.json` from the latest default-branch commit of
+            https://github.com/apple/password-manager-resources. The `commit` field of the file names it.
+
+            Review the diff before merging. The update script drops entries that fail validation, and
+            its summary is in the workflow log. This PR is not merged automatically.

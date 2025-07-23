@@ -12,9 +12,9 @@ Support forum: https://forum.kee.pm
 
 ## Requirements
 
-* node (16 should work but only tested with 18)
-* a node package manager (tested with npm 8 and 9)
-* a web browser (tested with Firefox 117)
+* node 22.22 or later (tested with 24)
+* a node package manager (tested with npm 11)
+* a web browser (tested with Firefox 160)
 * a Supporter's subscription to [Kee Vault](https://keevault.pm) OR KeePass 2.x (+ .NET/Mono) + KeePassRPC.plgx
 
 It's set up for Visual Studio Code but it shouldn't be too hard to work out how to develop using other IDEs.
@@ -32,6 +32,7 @@ It's set up for Visual Studio Code but it shouldn't be too hard to work out how 
 1. Preparing for release or Pull Request:
    1. `npm run tsc` to verify that no type errors have been introduced during recent development changes
    1. `npm run lint`
+   1. Every `build*` script ends with `npm run check:passkeys` (`scripts/checkPasskeyMainBundle.ts`). It fails the build if the page-world passkey bundle names Kee or uses extension APIs, or if the e2e-only passkey branch is in a non-e2e background bundle. `npm run test:e2e:build` sets `VITE_KEE_E2E=1` for that branch.
 
 You may need to modify the vite config files or some of the build scripts if you add significant new sections to the WebExtension structure but it's unlikely and we can help you with that if necessary.
 
@@ -52,8 +53,8 @@ Reproducible builds rely upon npm version 7 or higher.
 Our builds are created by GitHub Actions using the following configuration:
 
 * Ubuntu 22.04
-* Node 18
-* npm 8
+* Node 24
+* npm 11
 
 ### Instructions
 
@@ -71,6 +72,7 @@ Our builds are created by GitHub Actions using the following configuration:
 * `dist` Output folder for build packages (e.g. an XPI file for installation in Firefox). Created automatically by development scripts or manually if you're only building for packaging/release.
 * `extension` Output folder for compiled files when developing or building for packaging/release.
 * `lib` Files that are directly included in the resulting extension, undergoing no further adjustment or compilation.
+* `testsite` A dependency-free local website (`node testsite/server.mjs`, http://127.0.0.1:8080/) with the login, registration, two-step, shadow DOM, non-English and other pages Kee has to handle. See `testsite/README.md`.
 * `scripts` The scripts within help prepare the `extension` file structure for hot module reloading during development, as well as ensuring that various categories of files end up in the right place, with appropriate references updated.
 * `src` 
    * `manifest.ts` Outputs a manifest.json file appropriate to the current build / development environment.
@@ -80,11 +82,11 @@ Our builds are created by GitHub Actions using the following configuration:
    * `dialogs` Standalone dialogs within the extension context (e.g. for the Network Authentication window).
    * `install-notes` A Vue app that is shown after an extension installation has occurred.
    * `page` The content page script that gets injected to every web page that is not Kee Vault.
-   * `panels` Small pages that are rendered as in-page panels, within an iframe, within any web page.
+   * `passkeys` Passkey (WebAuthn) support. `passkeys/main` is the page-world wrapper for `navigator.credentials`, `passkeys/bridge` is its isolated-world relay (built to `dist/passkeys/`), and the shared pure modules sit directly in this folder. Built by `vite.config.passkeysMain.ts` and `vite.config.passkeysBridge.ts`.
    * `popup` The main browser popup that clicking on the browser toolbar button will display.
    * `release-notes` Pages that are shown after an extension update has occurred.
    * `settings` Page to allow user to adjust many extension settings.
-   * `store` The Pinia Store definitions that are used for both Vue/Vuetify UI state storage and for automated data transfer across multiple extension execution scopes (popup, settings page, background, in-page panels, etc.)
+   * `store` The Pinia Store definitions that are used for both Vue/Vuetify UI state storage and for automated data transfer across multiple extension execution scopes (popup, settings page, background, etc.)
    * `vault` The content page script that gets injected to the Kee Vault website.
 
 ## Vue devtools

@@ -1,14 +1,15 @@
-import { isFirefox } from "webext-detect-page";
+import { isFirefox } from "webext-detect";
 import { PersistentTabState } from "./PersistentTabState";
 import { jsonrpcClient } from "./jsonrpcClient";
 import { NetworkAuth } from "./NetworkAuth";
 import { NativeNotification } from "./NativeNotification";
 import { commandManager } from "./commands";
+import { fieldHints } from "./fieldHints";
+import { pageMutationOf, pageStateOf } from "./pageState";
 import {
     browserPopupMessageHandler,
     pageMessageHandler,
-    vaultMessageHandler,
-    iframeMessageHandler
+    vaultMessageHandler
 } from "./messageHandlers";
 import { TabState } from "../common/TabState";
 import { Utils, utils } from "../common/utils";
@@ -22,6 +23,8 @@ import { KeeNotification } from "../common/KeeNotification";
 import { VaultProtocol } from "../common/VaultProtocol";
 import { SessionType } from "../common/SessionType";
 import { Action } from "../common/Action";
+import { openPopupWithRetry } from "./popupOpener";
+import { getPasskeyManager } from "./passkeys/passkeyDeps";
 import { Database } from "../common/model/Database";
 import { Entry } from "../common/model/Entry";
 import { SaveEntryResult } from "../common/SaveEntryResult";
@@ -29,6 +32,12 @@ import BackgroundStore from "~/store/BackgroundStore";
 import { Mutation } from "~/store/Mutation";
 import { accountManager } from "./AccountManager";
 import { KeeBrowserActionIconConfiguration } from "../common/KeeBrowserActionIconConfiguration";
+import { siteRulesProfile } from "./passwordSiteRules";
+import type { GeneratorSiteRules } from "../common/passwordRulesProfile";
+import { contextTargets, type ContextTarget } from "./contextTarget";
+import { generatorLaunches, GENERATOR_CONNECT_WAIT_MS, waitUntil } from "./generatorLaunch";
+import { matchesLaunches } from "./matchesLaunch";
+import { isStartupComplete, startupComplete } from "./startup";
 
 class Kee {
     tabStates: Map<number, TabState>;
@@ -83,6 +92,10 @@ class Kee {
             KeeLog.debug("New background mutation for distribution");
             const mutationObj = JSON.parse(json);
 
+            // Page frames only get the allow-listed part of a mutation (or nothing at all)
+            const pageMutation = pageMutationOf(mutation);
+            const pageMutationObj = pageMutation ? JSON.parse(JSON.stringify(pageMutation)) : null;
+
             //TODO:f: Maybe try to tidy up these ports too? Should already be dealt with elsewhere and they are a bit more complex because some things expect them to always exist as at least a stub.
             if (this.browserPopupPort !== excludedPort) tryPostMessage(this.browserPopupPort, mutationObj);
             if (this.vaultPort !== excludedPort) tryPostMessage(this.vaultPort, mutationObj);
@@ -90,13 +103,8 @@ class Kee {
             const foregroundTabState = this.tabStates.get(this.foregroundTabId);
             if (foregroundTabState) {
                 for (const [id, port] of foregroundTabState.framePorts) {
-                    if (port !== excludedPort && !tryPostMessage(port, mutationObj)) {
+                    if (pageMutationObj && port !== excludedPort && !tryPostMessage(port, pageMutationObj)) {
                         foregroundTabState.framePorts.delete(id);
-                    }
-                }
-                for (const [id, port] of foregroundTabState.ourIframePorts) {
-                    if (port !== excludedPort && !tryPostMessage(port, mutationObj)) {
-                        foregroundTabState.ourIframePorts.delete(id);
                     }
                 }
             }
@@ -120,13 +128,14 @@ class Kee {
         this.vaultPort = { postMessage: _msg => { } };
         this.onPortConnected = async function (p: chrome.runtime.Port) {
             if (KeeLog && KeeLog.debug) KeeLog.debug(p.name + " port connected");
-            let name = p.name;
-            let parentFrameId: number;
-            if (name.startsWith("iframe")) {
-                parentFrameId = parseInt(name.substr(7));
-                name = "iframe";
-            }
-            switch (name) {
+            switch (p.name) {
+                // Passkey ports never touch tab state, framePorts or initialState (SI-13).
+                case "passkeyBridge":
+                    getPasskeyManager().onBridgePort(p);
+                    break;
+                case "passkeyDialog":
+                    getPasskeyManager().onDialogPort(p);
+                    break;
                 case "browserPopup": {
                     clearTimeout(this.currentSearchTermTimer);
                     p.onMessage.addListener(browserPopupMessageHandler.bind(p));
@@ -166,12 +175,47 @@ class Kee {
                         }
                     }
 
+                    // Set when the popup was opened from a page field icon: show that frame's matches.
+                    // A launch whose frame has no entries is dropped and the normal popup is shown.
+                    let matchesLaunch = false;
+                    const launch = matchesLaunches.consume(this.foregroundTabId);
+                    if (launch) {
+                        const launchFrame = this.tabStates.get(launch.tabId)?.frames.get(launch.frameId);
+                        if (launchFrame?.entries?.length) {
+                            loginsFound = true;
+                            matchedLogins.entries = launchFrame.entries;
+                            matchedLogins.frameId = launch.frameId;
+                            matchedLogins.tabId = launch.tabId;
+                            matchesLaunch = true;
+                        }
+                    }
+
                     this.store.updateSubmittedData(submittedData);
                     this.store.updateLoginsFound(loginsFound);
+
+                    // Set when the popup was opened to show the password generator. The page frame
+                    // was asked about its field before the popup began to load, so this rarely waits.
+                    let generatorLaunch = await generatorLaunches.consume();
+                    // Opened by a click that woke a suspended background: wait for the connection
+                    // to come back, or show the normal popup (which says what is wrong) instead.
+                    if (generatorLaunch && !(await this.waitUntilConnected(GENERATOR_CONNECT_WAIT_MS))) {
+                        KeeLog.info("Not connected to a password manager, so the generator is not shown.");
+                        generatorLaunch = null;
+                    }
+                    if (generatorLaunch?.target.canInsert) {
+                        contextTargets.set({
+                            tabId: generatorLaunch.tabId,
+                            frameId: generatorLaunch.frameId
+                        });
+                    } else {
+                        contextTargets.clear();
+                    }
 
                     const connectMessage = {
                         initialState: this.store.state
                     } as AddonMessage;
+                    if (generatorLaunch) connectMessage.generatorLaunch = generatorLaunch.target;
+                    if (matchesLaunch) connectMessage.matchesLaunch = true;
 
                     if (matchedLogins.entries) {
                         connectMessage.entries = matchedLogins.entries;
@@ -193,12 +237,23 @@ class Kee {
                     break;
                 }
                 case "page": {
+                    const tabId = p.sender?.tab?.id;
+                    if (tabId === undefined) {
+                        // Not in a tab, e.g. (in Firefox) a web page frame inside another
+                        // extension's background, sidebar or popup page. Nothing for us to do there.
+                        KeeLog.debug("Ignoring page port with no sender tab");
+                        try {
+                            p.disconnect();
+                        } catch (e) {
+                            // Port already gone
+                        }
+                        break;
+                    }
                     p.onMessage.addListener(pageMessageHandler.bind(p));
 
-                    const tabId = p.sender.tab.id;
                     const frameId = p.sender.frameId;
                     const connectMessage = {
-                        initialState: this.store.state,
+                        initialState: pageStateOf(this.store.state),
                         frameId,
                         tabId,
                         isForegroundTab: tabId === this.foregroundTabId
@@ -230,6 +285,10 @@ class Kee {
                                 );
                         }
                     }
+                    KeeLog.debug(
+                        `Registering page port (tab ${tabId}, frame ${frameId}). Replaces an earlier port: ` +
+                            this.tabStates.get(tabId).framePorts.has(frameId)
+                    );
                     this.tabStates.get(tabId).frames.set(frameId, new FrameState());
                     this.tabStates.get(tabId).framePorts.set(frameId, p);
                     p.postMessage(connectMessage);
@@ -264,38 +323,6 @@ class Kee {
 
                     this.vaultPort = p;
                     p.postMessage(connectMessage);
-                    break;
-                }
-                case "iframe": {
-                    p.onMessage.addListener(iframeMessageHandler.bind(p));
-                    p.onDisconnect.addListener(() => {
-                        this.tabStates
-                            .get(p.sender.tab.id)
-                            ?.ourIframePorts?.delete(p.sender.frameId);
-                    });
-
-                    const connectMessage = {
-                        initialState: this.store.state,
-                        frameState: this.tabStates
-                            .get(p.sender.tab.id)
-                            .frames.get(parentFrameId),
-                        frameId: p.sender.frameId,
-                        tabId: p.sender.tab.id,
-                        isForegroundTab: p.sender.tab.id === this.foregroundTabId
-                    } as AddonMessage;
-
-                    if (this.persistentTabStates.get(p.sender.tab.id)) {
-                        this.persistentTabStates.get(p.sender.tab.id).items.forEach(item => {
-                            if (item.itemType === "submittedData") {
-                                connectMessage.submittedData = item.submittedData;
-                            }
-                        });
-                    }
-
-                    p.postMessage(connectMessage);
-                    this.tabStates
-                        .get(p.sender.tab.id)
-                        .ourIframePorts.set(p.sender.frameId, p);
                     break;
                 }
             }
@@ -431,6 +458,7 @@ class Kee {
     _pauseKee() {
         KeeLog.debug("Pausing Kee.");
         this.store.updateKeePassDatabases([]);
+        fieldHints.clear();
         this.store.updateActiveKeePassDatabaseIndex(-1);
         this.store.updateConnected(false);
         this.store.updateConnectedWebsocket(false);
@@ -478,6 +506,7 @@ class Kee {
         this.store.updateConnected(true);
         this.store.updateConnectedWebsocket(this.KeePassRPC.websocketSessionManagerIsActive);
         this.store.updateKeePassDatabases(newDatabases);
+        fieldHints.clear();
         this.store.updateActiveKeePassDatabaseIndex(newDatabaseActiveIndex);
         this.store.updateSearchResults(null);
         this.store.updateCurrentSearchTerm(null);
@@ -783,6 +812,25 @@ class Kee {
         }
     }
 
+    // The site's rules for the generator's "Suitable for <host>" entry, or null when the connected
+    // password manager cannot generate from a profile or the site has no usable rules.
+    async siteRulesForGenerator(url: string, pageRulesText?: string): Promise<GeneratorSiteRules | null> {
+        try {
+            if (!this.KeePassRPC.supportsCustomPasswordProfile()) return null;
+            const siteRules = siteRulesProfile(url, pageRulesText);
+            return siteRules ? { host: siteRules.host, summary: siteRules.summary } : null;
+        } catch (e) {
+            KeeLog.warn("Could not read the password rules for this site: " + e);
+            return null;
+        }
+    }
+
+    async generatePasswordFromSiteRules(url: string, pageRulesText?: string): Promise<string> {
+        const siteRules = siteRulesProfile(url, pageRulesText);
+        if (!siteRules) throw new Error("No usable password rules for this site.");
+        return this.KeePassRPC.generatePasswordFromProfile(siteRules.profile, url);
+    }
+
     async generatePassword(profileName: string, url: string) {
         try {
             return this.KeePassRPC.generatePassword(profileName, url);
@@ -792,6 +840,16 @@ class Kee {
                 e
             );
             throw e;
+        }
+    }
+
+    // Stores the backup of a password the user used. Only the password last generated is accepted.
+    // Failures are logged without the password.
+    async backupGeneratedPassword(password: string) {
+        try {
+            await this.KeePassRPC.backupGeneratedPassword(password);
+        } catch (e) {
+            KeeLog.warn("Kee could not back up the generated password: " + e);
         }
     }
 
@@ -873,27 +931,120 @@ class Kee {
         this.tabStates.delete(tabId);
     }
 
-    initiatePasswordGeneration() {
-        if (this.store.state.connected) {
-            const tabState = this.tabStates.get(this.foregroundTabId);
-            if (tabState) {
-                const framePort = tabState.framePorts.get(0);
-                if (framePort) {
-                    framePort.postMessage({ action: Action.GeneratePassword });
-                    return;
-                }
-            }
-            // Focussed on a Kee Vault tab or other tab we are not allowed to inject content scripts into
-            if (this.vaultPort) {
-                this.vaultPort.postMessage({
-                    protocol: VaultProtocol.ShowGenerator
-                } as VaultMessage);
-                chrome.tabs.update(this.vaultPort.sender.tab.id, {
-                    active: true
-                });
-                chrome.windows.update(this.vaultPort.sender.tab.windowId, { focused: true });
-            }
+    // Opens the popup showing the password generator. insertFrom and target are set when the
+    // generator may insert into a field (see commands.ts): the page frame is asked at once whether
+    // that field can take a value, and the popup learns the answer when it connects. This must run
+    // in the same turn as the click or key press that caused it, because some browsers only allow
+    // the popup to be opened by the user.
+    // clickedTabId is the tab the click happened in, when the browser told us.
+    //
+    // This must never ignore the request because Kee is not connected: a click on the menu item
+    // can be what wakes a suspended background, which then knows nothing yet (not connected, no tabs,
+    // no foreground tab). The popup waits for the connection before it shows the generator.
+    initiatePasswordGeneration(
+        insertFrom?: "contextMenu" | "command",
+        target?: ContextTarget,
+        clickedTabId?: number
+    ) {
+        const tabId = target?.tabId ?? clickedTabId ?? this.foregroundTabId;
+
+        // The Kee Vault page has its own generator and no content script that the popup could insert with
+        if (this.vaultPort?.sender?.tab?.id === tabId) {
+            this.vaultPort.postMessage({
+                protocol: VaultProtocol.ShowGenerator
+            } as VaultMessage);
+            chrome.tabs.update(tabId, { active: true });
+            chrome.windows.update(this.vaultPort.sender.tab.windowId, { focused: true });
+            return;
         }
+
+        // This click woke a background that is still starting. The popup cannot be opened until the
+        // toolbar action is enabled at the end of that, and nothing is known about the page yet.
+        if (!isStartupComplete()) {
+            void startupComplete.then(() => {
+                generatorLaunches.begin(tabId);
+                this.openPopupForGenerator(tabId);
+            });
+            return;
+        }
+
+        const framePort =
+            insertFrom && target
+                ? this.tabStates.get(target.tabId)?.framePorts.get(target.frameId)
+                : undefined;
+        if (framePort) {
+            generatorLaunches.begin(target.tabId, target.frameId);
+            try {
+                framePort.postMessage({ action: Action.QueryGeneratorTarget, insertFrom });
+            } catch (e) {
+                KeeLog.debug("Could not ask the page about the field for the generator: " + e);
+                generatorLaunches.answerReceived(target.tabId, target.frameId, undefined);
+            }
+        } else {
+            // Nothing to fill (or the page is not connected to us): the generator can only copy
+            generatorLaunches.begin(tabId);
+        }
+        this.openPopupForGenerator(tabId);
+    }
+
+    private waitUntilConnected(timeoutMs: number): Promise<boolean> {
+        return waitUntil(() => this.store.state.connected, timeoutMs);
+    }
+
+    // Opens the popup for a launch (see generatorLaunch.ts and matchesLaunch.ts). The launch stays
+    // recorded for a few seconds, so a popup that the user opens by hand will still use it. If the
+    // browser refuses at first (e.g. Firefox shows its form history dropdown under the focused field),
+    // the frames of tabId are asked to blur their focused field and the popup is opened again (see
+    // popupOpener.ts). The notification is the fallback for when that fails too, or for browsers
+    // that cannot open the popup from code.
+    private openPopup(tabId: number, fallbackTitleKey: string, fallbackMessageKey: string) {
+        void openPopupWithRetry({
+            openPopup: chrome.action.openPopup ? () => chrome.action.openPopup() : undefined,
+            dismissPageOverlays: () => this.dismissFieldOverlays(tabId),
+            log: (message, level) => (level === "warn" ? KeeLog.warn(message) : KeeLog.debug(message)),
+            fallback: reason => {
+                KeeLog.warn("Could not open the Kee popup automatically: " + reason);
+                chrome.notifications.create({
+                    type: "basic",
+                    iconUrl: chrome.runtime.getURL("/assets/images/128.png"),
+                    title: $STR(fallbackTitleKey),
+                    message: $STR(fallbackMessageKey)
+                });
+            }
+        });
+    }
+
+    // Every frame is asked, because the focused field can be in any of them. Only the frame whose
+    // document has focus blurs anything. Messages on a port arrive in order, so a frame that was
+    // asked about the generator's field (QueryGeneratorTarget) has already remembered it.
+    private dismissFieldOverlays(tabId: number) {
+        this.tabStates.get(tabId)?.framePorts.forEach(port => {
+            try {
+                port.postMessage({ action: Action.DismissFieldOverlays } as AddonMessage);
+            } catch (e) {
+                KeeLog.debug("Could not ask a frame to blur its field: " + e);
+            }
+        });
+    }
+
+    private openPopupForGenerator(tabId: number) {
+        this.openPopup(tabId, "generator_open_popup_title", "generator_open_popup_message");
+    }
+
+    // Opens the popup showing the matching entries of the page frame whose login field icon the user
+    // clicked. Called in the same turn as the click (see the note on initiatePasswordGeneration).
+    // A background that is still starting waits for startupComplete, as the generator does.
+    showMatchesInPopup(tabId: number, frameId: number) {
+        KeeLog.debug(`Opening the popup with the matches of tab ${tabId}, frame ${frameId}`);
+        if (!isStartupComplete()) {
+            void startupComplete.then(() => {
+                matchesLaunches.begin(tabId, frameId);
+                this.openPopup(tabId, "matches_open_popup_title", "matches_open_popup_message");
+            });
+            return;
+        }
+        matchesLaunches.begin(tabId, frameId);
+        this.openPopup(tabId, "matches_open_popup_title", "matches_open_popup_message");
     }
 }
 

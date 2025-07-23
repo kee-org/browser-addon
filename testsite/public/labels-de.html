@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anmeldung | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Anmeldung</h1>
+<form id="login-form" novalidate>
+    <label for="benutzer">Benutzername</label>
+    <input id="benutzer" name="benutzer" type="text" placeholder="Benutzername">
+    <label for="kennwort">Passwort</label>
+    <input id="kennwort" name="kennwort" type="password">
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="submit">Anmelden</button>
+</form>
+</main>
+<script>
+document.getElementById("login-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var form = event.currentTarget;
+    var account = TestSite.checkLogin(form.elements[0].value.trim(), form.elements[1].value);
+    if (!account) {
+        TestSite.showError("labels-de.html0");
+        return;
+    }
+    TestSite.welcome(account);
+});
+</script>
+</body>
+</html>

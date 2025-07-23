@@ -5,17 +5,17 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
         #TODO: change to 1 and then get all tags seperately to see if that's faster. git fetch origin 'refs/tags/*:refs/tags/*'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: 18
+          node-version: 24
           cache: 'npm'
 
       # Create a git tag of the new version to use
@@ -65,18 +65,23 @@ jobs:
 
       # We have to do this type check after running the build
       # because Vite creates various type definitions we need
+      - name: Passkey bundle guard
+        run: npm run check:passkeys
+
+      - name: Public suffix list age (warning only)
+        run: npx esno scripts/checkPslAge.ts
+
       - name: Compile Typescript
         run: npm run tsc
 
-      # Disabled until MV3 rewrite
-      # - name: Test
-      #   run: npm run test
+      - name: Unit tests
+        run: npm run test:unit
       
       - name: Push git tag
         run: git push --tags
 
       - name: Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: ${{ env.NEW_KEE_VERSION }}
           tag_name: ${{ env.NEW_KEE_VERSION }}
@@ -100,15 +105,18 @@ jobs:
       #     WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
       #     NEW_KEE_VERSION: ${{ env.NEW_KEE_VERSION }}
       
+      # Chrome Web Store API v2 has no "trusted testers" publish target. Beta testers are
+      # whoever the beta item's visibility allows in the Developer Dashboard, and
+      # DEFAULT_PUBLISH releases to them as soon as review approves the upload.
+      # The production item is only ever updated by the manually triggered, approval-gated
+      # "Chrome production release" workflow once beta testing has gone well.
       - name: Publish the new release to Chrome beta users
         if: ${{ success() || ( failure() && steps.firefoxsign.conclusion == 'failure' ) }}
-        uses: mnao305/chrome-extension-upload@v5.0.0
-        with:
-          extension-id: hlicbbodnlbbflfihnjjffnjeaoglici
-          file-path: "dist/extension-beta.zip"
-          publish-target: trustedTesters
-          client-id: ${{ secrets.CHROME_CLIENT_ID }}
-          client-secret: ${{ secrets.CHROME_CLIENT_SECRET }}
-          refresh-token: ${{ secrets.CHROME_REFRESH_TOKEN }}
+        run: .github/scripts/chrome-webstore-publish.sh hlicbbodnlbbflfihnjjffnjeaoglici dist/extension-beta.zip DEFAULT_PUBLISH # Kee beta
+        env:
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
 
         #TODO: Edge auto-deployment

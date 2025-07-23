@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Continue with | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Sign in</h1>
+<!-- The first page of a two-step login with a single identifier field. The name and the label say
+     nothing useful; only autocomplete="username" marks it. A submit navigates to welcome.html, so a
+     test can tell whether the form was submitted from the page URL. -->
+<form id="step1-form" action="welcome.html" method="get" novalidate>
+    <label>Continue with&hellip; <input id="f1" name="q1" type="text" autocomplete="username"></label>
+    <button type="submit" id="continue">Continue</button>
+</form>
+</main>
+</body>
+</html>

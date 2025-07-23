@@ -1,5 +1,6 @@
 import { FormUtils } from "./formsUtils";
 import { Action } from "../common/Action";
+import { KeeLog } from "../common/Logger";
 import { type AddonMessage } from "../common/AddonMessage";
 import { MatchedField } from "./MatchedField";
 import { Entry } from "../common/model/Entry";
@@ -7,9 +8,7 @@ import { Entry } from "../common/model/Entry";
 export class KeeFieldIcon {
     constructor(
         private myPort: chrome.runtime.Port,
-        private parentFrameId: number,
-        private formUtils: FormUtils,
-        private createMatchedLoginsPanelNearNode: (e: HTMLElement) => void
+        private formUtils: FormUtils
     ) {}
 
     private fieldsWithIcons: MatchedField[] = [];
@@ -92,7 +91,7 @@ export class KeeFieldIcon {
     }
 
     public handleEvent(e: Event) {
-        if (e.type === "click") this.showMatchedLoginsPanel(e);
+        if (e.type === "click") this.onIconClick(e);
         if (e.type === "mousemove") this.hoverOverInput(e);
     }
 
@@ -130,16 +129,21 @@ export class KeeFieldIcon {
         }
     }
 
-    private showMatchedLoginsPanel(e) {
+    private onIconClick(e) {
+        // Synthetic clicks dispatched by page script must never open anything.
+        if (!e.isTrusted) return;
         const bcrect = e.target.getBoundingClientRect();
         const leftLimit = bcrect.left + bcrect.width - 22;
         if (e.clientX > leftLimit && bcrect.top <= e.clientY && e.clientY <= bcrect.bottom) {
-            if (this.parentFrameId !== 0) {
+            // The background opens the popup, which lists this frame's matches. Every frame
+            // does this, including the top frame.
+            KeeLog.debug("Kee field icon clicked: asking the background to open the popup");
+            try {
                 this.myPort.postMessage({
-                    action: Action.ShowMatchedLoginsPanel
+                    action: Action.ShowMatchesInPopup
                 } as AddonMessage);
-            } else {
-                this.createMatchedLoginsPanelNearNode(e.target);
+            } catch (postError) {
+                KeeLog.warn("Could not ask the background to open the popup: " + (postError?.message ?? postError));
             }
         }
     }
@@ -174,6 +178,6 @@ export class KeeFieldIcon {
     }
 
     readonly KEEFOX_ICON_16 =
-        // eslint-disable-next-line max-len
+        // eslint-disable-next-line @stylistic/max-len
         "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABHNCSVQICAgIfAhkiAAAAAlwSFlzAAAA7AAAAOwBeShxvQAAABl0RVh0U29mdHdhcmUAd3d3Lmlua3NjYXBlLm9yZ5vuPBoAAAAOdEVYdFRpdGxlAEtlZSBsb2dvN59B9AAAABB0RVh0QXV0aG9yAEtlZSBWYXVsdGXwy5UAAAH8SURBVDiNhZDfS1NhGMc/z3vOEHea0lgXrkisvArWTUSlF9XFIKj/waugtP+hey/M5vpFN0Eg4UVB0WARSglC0IX2AwwtzdywppYsz862875dzLmDbfTcvd/n8/0+X16JX74Sxgt9AHrYmYhVfTbZ88Z6/SeWVEC/szF1brGvVDT2JRqzVLLUCTl28Xrbtq8LwL76JtU1axLhLTm/2A/A1JFp5txOM5RPSCBgM2ypLrWQSXkID+tqd8jljLMpjvgMRFcY2P+NsPI57WxId8gN+HmwkEl5NoBUuWUsrgIqZnu7xLXol6CBmF1mudIOUDU2aQAFsPoq/RkjGYB5L4KnFXvH04p5zwHAwNP8i/TybgAAYkYBitpieL0XP2D2geH1XorarqG6xgIEP0XiycH3wHGAU+0b3D44h6sthvIJZt3OOvYulx07WTcFuxojjeSlSq3u13KYT6VIAwowewOwttoeIRSC2sx2lIqpY5KPdhx43DLg+8yIK3A/qJ111gmJrtmNvvNx4ka5ZQCA0pIGKho0QET5AAYoVUXf+4ffK6y8HMsBEyVtuQC/dQgfMRjG17J3f/w3AEArc7Oo7fD4r0OMFI6ijShRarQZK81EgHhycBro23lO5rLpC824pg0AxEjjotD0OoDdarFaiT053Lb2VhB/uePn81bcX+xXu7resl9RAAAAAElFTkSuQmCC";
 }

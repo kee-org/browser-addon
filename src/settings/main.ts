@@ -7,7 +7,9 @@ import {
 } from "../common/config";
 import { KeeLog } from "../common/Logger";
 import { configManager } from "../common/ConfigManager";
+import { readExpiredEntriesMode, readReminderDays } from "../common/expiry";
 import {setup as i18nSetup } from "../common/i18n";
+import { MAIN_WORLD_UNSUPPORTED, UNAVAILABLE_REASON_KEY } from "../background/passkeys/registerContentScripts";
 
 class SiteSearchResult extends SiteConfigNode {
     value: string;
@@ -28,6 +30,7 @@ async function setupPage() {
         node => ((node as HTMLElement).style.display = "none")
     );
     setupInputListeners();
+    void showPasskeyAvailability();
     document.getElementById("i18n_root").style.display = "block";
 }
 
@@ -67,6 +70,8 @@ function loadInitialConfig() {
             : null;
     (document.getElementById("pref_showConfirmationAfterSave_label") as HTMLInputElement).checked =
         !configManager.current.hideConfirmationAfterSave ? true : null;
+    (document.getElementById("pref_passkeysEnabled_label") as HTMLInputElement).checked =
+        configManager.current.passkeysEnabled === true;
 
     (document.getElementById("pref_rememberMRUDB_label") as HTMLInputElement).checked =
         configManager.current.rememberMRUDB ? configManager.current.rememberMRUDB : null;
@@ -98,6 +103,12 @@ function loadInitialConfig() {
 
     (document.getElementById("pref_keePassDBToOpen_label") as HTMLInputElement).value =
         configManager.current.keePassDBToOpen;
+
+    (document.getElementById("pref_expiredEntriesMode_desc") as HTMLSelectElement).value =
+        readExpiredEntriesMode(configManager.current.expiredEntriesMode);
+    (document.getElementById("pref_expiryReminderDays_label") as HTMLInputElement).value = String(
+        readReminderDays(configManager.current.expiryReminderDays)
+    );
 
     setSiteSpecificConfigValues();
 }
@@ -144,6 +155,12 @@ function setupInputListeners() {
         .getElementById("pref_showConfirmationAfterSave_label")
         .addEventListener("change", saveShowConfirmationAfterSaveUpdated);
     document
+        .getElementById("pref_passkeysEnabled_label")
+        .addEventListener("change", savePasskeysEnabled);
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && UNAVAILABLE_REASON_KEY in changes) void showPasskeyAvailability();
+    });
+    document
         .getElementById("pref_rememberMRUDB_label")
         .addEventListener("change", saveRememberMRUDB);
 
@@ -154,6 +171,13 @@ function setupInputListeners() {
         .getElementById("pref_when_user_chooses_desc")
         .addEventListener("change", saveWhenUserChooses);
     document.getElementById("pref_logLevel_desc").addEventListener("change", saveLogLevel);
+
+    document
+        .getElementById("pref_expiredEntriesMode_desc")
+        .addEventListener("change", saveExpiredEntriesMode);
+    document
+        .getElementById("pref_expiryReminderDays_label")
+        .addEventListener("change", saveExpiryReminderDays);
 
     document
         .getElementById("pref_currentSearchTermTimeout_label")
@@ -1102,6 +1126,40 @@ function saveLogLevel(e) {
     const selectedValue = (document.getElementById("pref_logLevel_desc") as HTMLSelectElement)
         .value;
     configManager.setASAP({ logLevel: logLevelFromString(selectedValue) });
+}
+
+function saveExpiredEntriesMode(e) {
+    e.preventDefault();
+    const selectedValue = (document.getElementById("pref_expiredEntriesMode_desc") as HTMLSelectElement)
+        .value;
+    configManager.setASAP({ expiredEntriesMode: readExpiredEntriesMode(selectedValue) });
+}
+
+// The value is clamped to 0 to 365 days, and the box shows the value that was kept.
+function saveExpiryReminderDays(e) {
+    e.preventDefault();
+    const input = document.getElementById("pref_expiryReminderDays_label") as HTMLInputElement;
+    const days = readReminderDays(input.value);
+    input.value = String(days);
+    configManager.setASAP({ expiryReminderDays: days });
+}
+
+// The background sets the reason when the browser cannot register the passkey scripts (MV3, MAIN world).
+async function showPasskeyAvailability() {
+    let reason: unknown = null;
+    try {
+        reason = (await chrome.storage.local.get(UNAVAILABLE_REASON_KEY))[UNAVAILABLE_REASON_KEY];
+    } catch {
+        // Storage unavailable: assume the feature can be offered.
+    }
+    document.getElementById("passkeysUnavailableNote").hidden = reason !== MAIN_WORLD_UNSUPPORTED;
+}
+
+function savePasskeysEnabled(e) {
+    e.preventDefault();
+    configManager.setASAP({
+        passkeysEnabled: (document.getElementById("pref_passkeysEnabled_label") as HTMLInputElement).checked
+    });
 }
 
 function saveTheme(e) {

@@ -1,6 +1,6 @@
 {
     "compilerOptions": {
-        "baseUrl": ".",
+        "strict": false,
         "noImplicitAny": false,
         "removeComments": false,
         "preserveConstEnums": true,
@@ -18,6 +18,8 @@
         "noImplicitThis": true,
         // "verbatimModuleSyntax": true, //TODO:f: test if this works and remove isolatedModules if it does
         "isolatedModules": true,
+        "noEmit": true,
+        "allowImportingTsExtensions": true,
         "types": [
             "vite/client",
             "unplugin-icons/types/vue",
@@ -25,7 +27,7 @@
         ],
         "module": "ESNext",
         "paths": {
-        "~/*": ["src/*"]
+        "~/*": ["./src/*"]
         }
     },
     // "include": [

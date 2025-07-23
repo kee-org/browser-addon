@@ -1,0 +1,19 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; line-height: 1.4; }
+header, nav { padding: 0.75rem 1.5rem; background: #334; }
+header a, nav a { color: #fff; }
+main { max-width: 36rem; margin: 1.5rem auto; padding: 0 1rem; }
+label { display: block; margin: 0.75rem 0; }
+label input { display: block; width: 100%; box-sizing: border-box; padding: 0.4rem; margin-top: 0.25rem; }
+button { padding: 0.5rem 1rem; margin-top: 0.5rem; }
+.error { color: #b00020; font-weight: 600; }
+.notice { background: #eef; padding: 0.5rem 0.75rem; border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 0.4rem; border-bottom: 1px solid #8884; }
+code { font-size: 0.9em; }
+/* The clipped variant of hidden-login.html: the form is in the DOM and focusable, but clipped to nothing. */
+.clipped #reveal-login { display: none; }
+.clipped #signin-menu {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}

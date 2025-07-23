@@ -22,12 +22,13 @@ export function fetchFavicon(url): Promise<string> {
     });
 }
 
-export async function getFaviconUrl() {
+// Returns the active tab's favicon URL together with the page URL it belongs to.
+export async function getFaviconUrl(): Promise<{ favIconUrl: string; pageUrl: string } | undefined> {
     for (let i = 0; i < 45; i++) {
         const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
         if (tab) {
-            return tab.favIconUrl;
+            return { favIconUrl: tab.favIconUrl, pageUrl: tab.url };
         }
-        sleep(1000);
+        await sleep(1000);
     }
 }

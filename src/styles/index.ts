@@ -1,4 +1,5 @@
-import "@unocss/reset/tailwind.css";
+// Must be layered (and imported first) - see reset.css
+import "./reset.css";
 
 // Importing all Vuetify styles fixes many style bugs. I think this should be unnecessary but
 // some unknown tree shaking issues cause the required styles to not be all included as

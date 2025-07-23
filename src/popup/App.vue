@@ -4,14 +4,14 @@
             <SearchInput />
         </v-app-bar>
         <v-main>
-            <v-container fluid class="overflow-auto app_height" style="padding: 8px 12px">
+            <v-container ref="scrollContainer" fluid class="overflow-auto app_height" style="padding: 8px 12px">
                 <div>
                     <v-alert v-show="showSaveRecovery" color="secondary" border="top" border-color="primary"
                         elevation="1" class="mt-2">
-                        <v-row dense>
+                        <v-row density="compact">
                             <v-col>{{ $i18n("unsaved_changes") }}</v-col>
                         </v-row>
-                        <v-row dense class="py-1" align="start">
+                        <v-row density="compact" class="py-1 align-start">
                             <v-col>
                                 <v-btn color="primary" size="small" @click="saveRecover">
                                     {{ $i18n("continue_saving") }}
@@ -26,10 +26,10 @@
                     </v-alert>
                     <v-alert v-show="showSaveResult" color="secondary" border="top" border-color="primary"
                         elevation="1" class="mt-2">
-                        <v-row dense>
+                        <v-row density="compact">
                             <v-col>{{ $i18n("you_recently_saved") }}</v-col>
                         </v-row>
-                        <v-row dense class="py-1" align="start">
+                        <v-row density="compact" class="py-1 align-start">
                             <v-col>
                                 <v-btn size="small" @click="openFullEntryEditor">
                                     {{ $i18n("open_full_editor") }}
@@ -42,10 +42,13 @@
                     <div v-if="showNotifications" id="notifications" class="pt-4 mt-2">
                         <Notification v-for="n of notifications" :key="n.id" :notification="n" />
                     </div>
+                    <KeeExpiryNotice :matched-entries="cachedMatchedEntries" :save-view-visible="showSaveStart || showSaveWhere" />
+                    <KeeSiteEntries :save-view-visible="showSaveStart || showSaveWhere" />
                     <SearchResults v-show="showSearchPanel" :matched-entries-in="cachedMatchedEntries" :frame-id="frameId"
+                        :focus-first-match="matchesLaunch && !generatorOpenedByLaunch"
                         @pref-entry-toggle="prefEntryToggle" />
                     <Save1stParty v-if="showSaveStart && !showSaveWhere" @save-where-clicked="saveWhere"
-                        @cancel-clicked="saveDiscard" />
+                        @cancel-clicked="saveDiscard" @save-as-new-clicked="saveAsNew" />
                     <SaveWhere v-if="showSaveWhere" :display-reason="displayWhereReason"
                         :preferred-group-uuid="preferredGroupUuid" />
                 </div>
@@ -81,7 +84,7 @@
             <v-divider vertical />
             <mdi-lock :color="statusIconColour" class="mx-1" />
 
-            <div class="text-caption py-1 shrink"
+            <div class="text-body-small py-1 shrink"
                 style="word-break: break-word; overflow-wrap: break-word; max-width: 210px; font-size: 0.8rem">
                 {{ connectionStatus }}
                 <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
@@ -96,7 +99,7 @@
                 <v-menu location="top" activator="parent">
                     <v-list>
                         <v-list-item @click="showHelp">
-                            <v-list-item-title class="text-right text-body-2">
+                            <v-list-item-title class="text-right text-body-medium">
                                 {{ $i18n("Help_Centre_Button_label") }}
                             </v-list-item-title>
                             <template #append>
@@ -104,7 +107,7 @@
                             </template>
                         </v-list-item>
                         <v-list-item @click="showOptions">
-                            <v-list-item-title class="text-right text-body-2">
+                            <v-list-item-title class="text-right text-body-medium">
                                 {{ $i18n("Menu_Button_options_label") }}
                             </v-list-item-title>
                             <template #append>
@@ -112,7 +115,7 @@
                             </template>
                         </v-list-item>
                         <v-list-item v-show="showSearchPanel" @click="showPasswordGenerator = true">
-                            <v-list-item-title class="text-right text-body-2">
+                            <v-list-item-title class="text-right text-body-medium">
                                 {{ $i18n("Menu_Button_copyNewPasswordToClipboard_label") }}
                             </v-list-item-title>
                             <template #append>
@@ -123,7 +126,9 @@
                 </v-menu>
             </v-btn>
         </v-footer>
-        <PasswordGenerator v-if="showPasswordGenerator" :standalone="true" @dialog-closed="passwordGeneratorClosed"
+        <PasswordGenerator v-if="showPasswordGenerator" ref="generator" :standalone="true"
+            :topmost="generatorOpenedByLaunch" :can-insert="generatorLaunch?.canInsert === true"
+            :password-rules="generatorLaunch?.passwordRules" @dialog-closed="passwordGeneratorClosed"
             @copy-to-clipboard="copyToClipboard" />
     </v-app>
 </template>
@@ -132,6 +137,8 @@
 import Notification from "./components/Notification.vue";
 import SearchInput from "./components/SearchInput.vue";
 import SearchResults from "./components/SearchResults.vue";
+import KeeSiteEntries from "./components/KeeSiteEntries.vue";
+import KeeExpiryNotice from "./components/KeeExpiryNotice.vue";
 import Save1stParty from "./components/Save1stParty.vue";
 import SaveWhere from "./components/SaveWhere.vue";
 import PasswordGenerator from "../common/components/PasswordGenerator.vue";
@@ -144,7 +151,7 @@ import { supplementEntryState } from "./supplementEntryState";
 import { fetchFavicon, getFaviconUrl } from "./favicon";
 import { autoRecoveryTimeMs, manualRecoveryPromptTimeMs, tooltipDelay } from "../common/Timings";
 import { SaveEntryResult } from "../common/SaveEntryResult";
-import { Field } from "../common/model/Field";
+import { DEFAULT_PASSWORD_FIELD_NAME, DEFAULT_USERNAME_FIELD_NAME, Field } from "../common/model/Field";
 import { Locator } from "../common/model/Locator";
 import { copyStringToClipboard } from "../common/copyStringToClipboard";
 import { configManager } from "../common/ConfigManager";
@@ -152,17 +159,26 @@ import { AddonMessage } from "../common/AddonMessage";
 import useStore from "../store";
 import { mapState } from "pinia";
 import punycode from "punycode/";
+import { withoutUpdateTarget } from "./updateTarget";
+
+let insertResultListener: ((m: AddonMessage) => void) | undefined;
 
 export default {
     components: {
         Notification: Notification,
         SearchResults: SearchResults,
+        KeeSiteEntries: KeeSiteEntries,
+        KeeExpiryNotice: KeeExpiryNotice,
         SearchInput: SearchInput,
         Save1stParty: Save1stParty,
         SaveWhere: SaveWhere,
         PasswordGenerator: PasswordGenerator
     },
-    props: ["matchedEntries", "frameId"],
+    // generatorLaunch is set when the popup was opened to show the password generator (context menu
+    // item or keyboard command): { canInsert, passwordRules } describe the page field it is for.
+    // matchesLaunch is set when the popup was opened from a page's login field icon: its first match
+    // gets the keyboard focus.
+    props: ["matchedEntries", "frameId", "generatorLaunch", "matchesLaunch"],
     setup() {
         const { updateSaveState, updateSaveEntryResult } = useStore();
         return { updateSaveState, updateSaveEntryResult };
@@ -179,6 +195,7 @@ export default {
             // variable in a new Date(...) call before comparing against other Dates
             saveLastActiveAt: null,
             showSaveWhere: false,
+            savedScrollTop: 0,
             displayWhereReason: null,
             preferredGroupUuid: "",
 
@@ -188,7 +205,9 @@ export default {
             tooltipDelay: tooltipDelay,
             manualRecoveryPromptTimeMs: manualRecoveryPromptTimeMs,
             autoRecoveryTimeMs: autoRecoveryTimeMs,
-            showPasswordGenerator: false,
+            showPasswordGenerator: !!this.generatorLaunch,
+            generatorOpenedByLaunch: !!this.generatorLaunch,
+            pendingCopy: null as Promise<boolean> | null,
             lastSaveEntryResult: null
         };
     },
@@ -238,6 +257,26 @@ export default {
         }
     },
     watch: {
+        // Runs before the DOM updates so the position is captured before the hidden
+        // search results cause the browser to clamp it.
+        showSaveStart: {
+            handler: function (show: boolean) {
+                const el = (this.$refs.scrollContainer as any)?.$el as HTMLElement | undefined;
+                if (!el) return;
+                if (show) {
+                    this.savedScrollTop = el.scrollTop;
+                    this.$nextTick(() => {
+                        el.scrollTop = 0;
+                    });
+                } else {
+                    const top = this.savedScrollTop;
+                    this.$nextTick(() => {
+                        el.scrollTop = top;
+                    });
+                }
+            },
+            flush: "pre"
+        },
         saveState: {
             handler: function (newState: SaveState, oldState: SaveState) {
                 //TODO:f: For some reason the old and new state are always identical.
@@ -255,7 +294,16 @@ export default {
             deep: true
         }
     },
+    beforeUnmount: function () {
+        if (insertResultListener) Port.raw?.onMessage.removeListener(insertResultListener);
+    },
     mounted: async function () {
+        // The background answers an Insert with its result (see Action.InsertGeneratedPassword).
+        insertResultListener = (m: AddonMessage) => {
+            if (m.insertResult) (this.$refs.generator as any)?.insertFinished(m.insertResult);
+        };
+        Port.raw.onMessage.addListener(insertResultListener);
+
         this.saveLastActiveAt = this.saveState?.lastActiveAt;
 
         const discardRequired = this.handleLastSaveResult();
@@ -273,13 +321,14 @@ export default {
             this.saveDiscard();
         }
 
-        const favIconUrl = await getFaviconUrl();
-        if (!favIconUrl) return;
-        const favicon = await fetchFavicon(favIconUrl);
+        const favIcon = await getFaviconUrl();
+        if (!favIcon?.favIconUrl) return;
+        const favicon = await fetchFavicon(favIcon.favIconUrl);
         if (!favicon) return;
 
         const updatedSaveState = Object.assign({}, JSON.parse(JSON.stringify(this.saveState)));
         updatedSaveState.favicon = favicon;
+        updatedSaveState.faviconPageUrl = favIcon.pageUrl;
         this.updateSaveState(updatedSaveState);
     },
     methods: {
@@ -293,9 +342,11 @@ export default {
             const entryTemplate = {
                 URLs: [currentTab.url],
                 title: currentTab.title,
+                // A new entry never expires unless the user picks an expiry (see Save1stParty).
+                expiryChange: { kind: "never" as const },
                 fields: [
                     new Field({
-                        name: "KeePass username",
+                        name: DEFAULT_USERNAME_FIELD_NAME,
                         type: "text",
                         locators: [
                             new Locator({
@@ -304,7 +355,7 @@ export default {
                         ]
                     }),
                     new Field({
-                        name: "KeePass password",
+                        name: DEFAULT_PASSWORD_FIELD_NAME,
                         type: "password",
                         locators: [
                             new Locator({
@@ -324,6 +375,12 @@ export default {
             this.updateSaveState(updatedSaveState);
             //this.saveLastActiveAt = updatedSaveState.lastActiveAt;
         },
+        // Drops the update offer and starts a new entry from the current tab (C8).
+        saveAsNew: async function () {
+            const ss = JSON.parse(JSON.stringify(this.saveState as SaveState));
+            this.updateSaveState(withoutUpdateTarget(ss));
+            await this.saveStart();
+        },
         saveRecover: function () {
             const ss = JSON.parse(JSON.stringify(this.saveState as SaveState));
             const updatedSaveState = Object.assign({}, ss);
@@ -341,6 +398,7 @@ export default {
             updatedSaveState.lastActiveAt = null;
             updatedSaveState.showURLMismatchWarning = false;
             updatedSaveState.favicon = null;
+            updatedSaveState.faviconPageUrl = null;
             this.updateSaveState(updatedSaveState);
             //this.saveLastActiveAt = updatedSaveState.lastActiveAt;
         },
@@ -404,11 +462,21 @@ export default {
                 return false;
             }
         },
-        passwordGeneratorClosed: function () {
+        // The payload is only set when the user finished with a password (inserted or copied it),
+        // not when they closed the generator.
+        passwordGeneratorClosed: async function (payload) {
             this.showPasswordGenerator = false;
+            // The popup was opened just for this, so there is nothing else to do in it. Closing the
+            // popup abandons a copy that is still under way, so wait for it.
+            if (payload?.value && this.generatorOpenedByLaunch) {
+                await this.pendingCopy;
+                window.close();
+            }
         },
-        copyToClipboard: async function (payload) {
-            if (payload?.value) await copyStringToClipboard(payload.value);
+        // The generator does not wait for the copy itself, so the promise is kept for when it closes.
+        copyToClipboard: function (payload) {
+            if (payload?.value) this.pendingCopy = copyStringToClipboard(payload.value);
+            return this.pendingCopy;
         },
         prefEntryToggle: async function (payload: any) {
             if (payload?.uuid) {

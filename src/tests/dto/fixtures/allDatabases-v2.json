@@ -1,0 +1,87 @@
+[
+  {
+    "name": "Personal",
+    "fileName": "personal.kdbx",
+    "icon": { "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" },
+    "active": true,
+    "root": {
+      "title": "Personal",
+      "uniqueID": "cm9vdC1ncm91cC0wMDAx",
+      "icon": { "index": "49" },
+      "path": "Personal",
+      "childLightEntries": [
+        {
+          "urls": ["https://news.example.org/"],
+          "title": "News site",
+          "uniqueID": "cm9vdC1lbnRyeS0wMDAx",
+          "usernameName": "Username",
+          "usernameValue": "alice",
+          "icon": { "index": "0" },
+          "authenticationMethods": ["password"]
+        }
+      ],
+      "childGroups": [
+        {
+          "title": "Banking",
+          "uniqueID": "YmFua2luZy1ncm91cC0wMDAy",
+          "icon": { "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" },
+          "path": "Personal/Banking",
+          "childLightEntries": [
+            {
+              "urls": ["https://bank.example.com/login"],
+              "title": "Bank login",
+              "uniqueID": "YmFuay1lbnRyeS0wMDAx",
+              "usernameName": "Customer number",
+              "usernameValue": "100200300",
+              "icon": { "index": "1" },
+              "authenticationMethods": ["password"],
+              "expiryTime": "2026-12-31T23:59:59Z"
+            }
+          ],
+          "childGroups": [
+            {
+              "title": "Savings",
+              "uniqueID": "c2F2aW5ncy1ncm91cC0wMDE=",
+              "icon": { "index": "37" },
+              "path": "Personal/Banking/Savings",
+              "childLightEntries": [
+                {
+                  "urls": ["https://savings.example.com/"],
+                  "title": "Savings account",
+                  "uniqueID": "c2F2aW5ncy1lbnRyeS0wMDE=",
+                  "usernameName": "Username",
+                  "usernameValue": "alice.savings",
+                  "icon": { "index": "0" },
+                  "authenticationMethods": ["password"]
+                }
+              ],
+              "childGroups": []
+            }
+          ]
+        },
+        {
+          "title": "Empty",
+          "uniqueID": "ZW1wdHktZ3JvdXAtMDAx",
+          "icon": { "index": "48" },
+          "path": "Personal/Empty",
+          "childLightEntries": [],
+          "childGroups": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "Work",
+    "fileName": "work.kdbx",
+    "icon": { "index": "0" },
+    "active": false,
+    "root": {
+      "title": "Work",
+      "uniqueID": "d29yay1yb290LWdyb3VwMDE=",
+      "icon": { "index": "49" },
+      "path": "Work",
+      "childLightEntries": [],
+      "childGroups": []
+    }
+  }
+]

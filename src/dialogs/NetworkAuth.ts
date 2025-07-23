@@ -3,6 +3,10 @@ import { configManager } from "../common/ConfigManager";
 import { Entry } from "../common/model/Entry";
 import {setup as i18nSetup } from "../common/i18n";
 
+// Per-dialog token supplied by the background in the window URL. Every message this dialog sends
+// must echo it, so the background only answers or replies to the dialog it opened for that request.
+const dialogToken = new URLSearchParams(location.search).get("token");
+
 class NetworkAuth {
     public setupPage(entries: Entry[], realm: string, url: string, isProxy: boolean) {
         const instructions = isProxy
@@ -16,7 +20,8 @@ class NetworkAuth {
         const tab = await chrome.tabs.getCurrent();
         await chrome.runtime.sendMessage({
             action: "NetworkAuth_ok",
-            selectedEntryIndex: entryIndex
+            selectedEntryIndex: entryIndex,
+            token: dialogToken
         });
         await chrome.tabs.remove(tab.id);
     }
@@ -131,7 +136,7 @@ async function setupNetworkAuthDialog() {
             networkAuth.setupPage(message.entries, message.realm, message.url, message.isProxy);
         }
     });
-    chrome.runtime.sendMessage({ action: "NetworkAuth_load" });
+    chrome.runtime.sendMessage({ action: "NetworkAuth_load", token: dialogToken });
     document.getElementById("i18n_root").style.display = "block";
 }
 

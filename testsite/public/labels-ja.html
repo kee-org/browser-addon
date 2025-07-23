@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ログイン | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>ログイン</h1>
+<form id="login-form" novalidate>
+    <label for="f_j1">ユーザーID</label>
+    <input id="f_j1" name="f_j1" type="text">
+    <label for="f_j2">パスワード</label>
+    <input id="f_j2" name="f_j2" type="password">
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="submit">ログイン</button>
+</form>
+</main>
+<script>
+document.getElementById("login-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var account = TestSite.checkLogin(document.getElementById("f_j1").value.trim(), document.getElementById("f_j2").value);
+    if (!account) {
+        TestSite.showError("Wrong username or password.");
+        return;
+    }
+    TestSite.welcome(account);
+});
+</script>
+</body>
+</html>

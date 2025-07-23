@@ -1,18 +1,40 @@
 import { FilledField } from "./FilledField";
-import { PanelStub, PanelStubOptions } from "./PanelStub";
 import { FormUtils } from "./formsUtils";
 import { FormSaving } from "./formSaving";
 import { KeeFieldIcon } from "./keeFieldIcon";
 import { MatchResult } from "./MatchResult";
 import type { FindMatchesBehaviour } from "./findMatchesBehaviour";
 import { KeeLogger, KeeLog } from "../common/Logger";
+import { Action } from "../common/Action";
+import { type AddonMessage } from "../common/AddonMessage";
 import { Config } from "../common/config";
 import { configManager } from "../common/ConfigManager";
 import { MatchedField } from "./MatchedField";
 import { Field } from "../common/model/Field";
 import { Entry } from "../common/model/Entry";
+import { httpsEntryOnHttpPage } from "../common/insecurePage";
+import { isEditable, shouldDeferInvisibleAutofill } from "./visibility";
+import {
+    SHADOW_WALK_BUDGET_MS,
+    controlsInShadowRoots,
+    findOpenShadowRoots,
+    isComposedAncestor,
+    isHostedInForm,
+    parentElementAcrossShadow
+} from "./shadowDom";
+import {
+    isPasswordlessLoginForm,
+    isUsernameAutocomplete,
+    mayAutoSubmitForm
+} from "./passwordlessLogin";
 import punycode from "punycode/";
 import NonReactiveStore from "../store/NonReactiveStore";
+import { NOT_SUBMIT_WORDS, SUBMIT_WORDS } from "./loginFields";
+import { formFieldsMatchingHints, isHintableField, locatorMatches } from "./fieldHints";
+
+// Flattened once from the per-language lists in loginFields.ts.
+const SUBMIT_WORD_LIST = [...new Set(Object.values(SUBMIT_WORDS).flat())];
+const NOT_SUBMIT_WORD_LIST = [...new Set(Object.values(NOT_SUBMIT_WORDS).flat())];
 
 interface ScoreMatrix {
     score: number;
@@ -45,11 +67,28 @@ export class FormFilling {
     private matchResult: MatchResult = new MatchResult();
     private keeFieldIcon: KeeFieldIcon;
 
-    public matchedLoginsPanelStub: PanelStub;
-    private matchedLoginsPanelStubRaf: number;
-
     // Should really make this private and call indirectly but I'm wary of all performance overheads wrt DOM mutation observers
     public formFinderTimer: number = null;
+
+    // Set when an automatic fill was held back because the matched login form has no editable
+    // login fields. A user interaction (click/focus) may reveal the form, so page.ts rescans then.
+    public hiddenLoginPending = false;
+
+    // Called with the open shadow roots found by each scan, so page.ts can watch them for new forms.
+    public onShadowRootsScanned?: (roots: ShadowRoot[]) => void;
+
+    // Asks the background for the field ids and names that entries matching this URL use. Set by
+    // page.ts. Answers come back through fieldHintsResultHandler.
+    public fieldHintsFinder?: (uri: string) => void;
+
+    // The hint names received for each page URL. A URL with no entry has unknown hints.
+    private fieldHintNamesByUri = new Map<string, Set<string>>();
+
+    // Page URLs for which a hint request was sent. Each URL is asked about at most once until reset.
+    private fieldHintsRequestedUris = new Set<string>();
+
+    // The open shadow roots of the document as of the latest scan. Used to find submit buttons.
+    private scanShadowRoots: ShadowRoot[] = [];
 
     private semanticWhitelistCache;
     private semanticBlacklistCache;
@@ -57,19 +96,13 @@ export class FormFilling {
     constructor(
         private store: NonReactiveStore,
         private myPort: chrome.runtime.Port,
-        private parentFrameId: number,
         private formUtils: FormUtils,
         private formSaving: FormSaving,
         private Logger: KeeLogger,
         private config: Config,
         private matchFinder: { (uri: string): void }
     ) {
-        this.keeFieldIcon = new KeeFieldIcon(
-            myPort,
-            parentFrameId,
-            formUtils,
-            this.createMatchedLoginsPanelNearNode.bind(this)
-        );
+        this.keeFieldIcon = new KeeFieldIcon(myPort, formUtils);
     }
 
     public executePrimaryAction() {
@@ -81,56 +114,13 @@ export class FormFilling {
         ) {
             if (this.matchResult.entries[this.matchResult.mostRelevantFormIndex].length == 1) {
                 this.fillAndSubmit(false, this.matchResult.mostRelevantFormIndex, 0);
-                this.closeMatchedLoginsPanel();
             } else if (
                 this.matchResult.entries[this.matchResult.mostRelevantFormIndex].length > 1
             ) {
-                this.closeMatchedLoginsPanel();
-                this.matchedLoginsPanelStub = new PanelStub(
-                    PanelStubOptions.MatchedLogins,
-                    null,
-                    this.parentFrameId
-                );
-                this.matchedLoginsPanelStub.createPanel();
+                // Several entries match, so the user chooses one in the popup, as for a click on the field icon.
+                this.myPort.postMessage({ action: Action.ShowMatchesInPopup } as AddonMessage);
             }
         }
-    }
-
-    public createMatchedLoginsPanelInCenter(specificFrameId: number) {
-        this.closeMatchedLoginsPanel();
-        this.matchedLoginsPanelStub = new PanelStub(
-            PanelStubOptions.MatchedLogins,
-            null,
-            specificFrameId
-        );
-        this.matchedLoginsPanelStub.createPanel();
-    }
-
-    public createMatchedLoginsPanelNearNode(target: HTMLElement) {
-        this.closeMatchedLoginsPanel();
-        this.matchedLoginsPanelStub = new PanelStub(
-            PanelStubOptions.MatchedLogins,
-            target,
-            this.parentFrameId
-        );
-        KeeLog.debug("Creating panel...");
-        this.matchedLoginsPanelStub.createPanel();
-        this.matchedLoginsPanelStubRaf = requestAnimationFrame(() =>
-            this.updateMatchedLoginsPanelPosition()
-        );
-    }
-
-    public closeMatchedLoginsPanel() {
-        if (this.matchedLoginsPanelStub) this.matchedLoginsPanelStub.closePanel();
-        this.matchedLoginsPanelStub = null;
-        cancelAnimationFrame(this.matchedLoginsPanelStubRaf);
-    }
-
-    public updateMatchedLoginsPanelPosition() {
-        this.matchedLoginsPanelStub.updateBoundingClientRect();
-        this.matchedLoginsPanelStubRaf = requestAnimationFrame(() =>
-            this.updateMatchedLoginsPanelPosition()
-        );
     }
 
     // Requires KeePassRPC #101
@@ -208,6 +198,18 @@ export class FormFilling {
             score += 40;
         } else if (config.punishWrongIDAndName && dataField.locators[0].name) {
             score -= 5;
+        }
+
+        // A DOM query stored with the field (KeePass's custom matcher query) is an explicit hint
+        // that this element is the one meant. 60 is above an id match (50) and below id and name
+        // together (90). An invalid selector must not break matching, so it is ignored (T2.2).
+        const query = dataField.locators[0].query;
+        if (query) {
+            try {
+                if (matchedField.DOMelement?.matches(query)) score += 60;
+            } catch {
+                // Invalid selector: no score for this hint.
+            }
         }
 
         // Radio buttons have their values set by the website and hence can provide
@@ -362,10 +364,13 @@ export class FormFilling {
         //TODO:5: Investigate and document why we're not using data attributes to store this string in the DOM
         (domElement as any).keeInitialDetectedValue = value;
 
+        // composed: frameworks inside a shadow root see the event as the page would, and so does
+        // a listener on the shadow host.
         domElement.dispatchEvent(
             new UIEvent("input", {
                 view: window,
                 bubbles: true,
+                composed: true,
                 cancelable: true
             })
         );
@@ -373,6 +378,7 @@ export class FormFilling {
             new UIEvent("change", {
                 view: window,
                 bubbles: true,
+                composed: true,
                 cancelable: true
             })
         );
@@ -383,7 +389,9 @@ export class FormFilling {
         dataFields: Field[],
         currentPage,
         scoreConfig: FieldMatchScoreConfig,
-        automated: boolean
+        automated: boolean,
+        // Field hint forms only fill fields that share an id or name with the data field
+        requireLocatorMatch = false
     ) {
         this.Logger.debug("_fillManyFormFields started");
 
@@ -409,12 +417,15 @@ export class FormFilling {
 
         for (let i = 0; i < formFields.length; i++) {
             for (let j = 0; j < dataFields.length; j++) {
-                const score = this.calculateFieldMatchScore(
-                    formFields[i],
-                    dataFields[j],
-                    currentPage,
-                    scoreConfig
-                );
+                const score =
+                    requireLocatorMatch && !locatorMatches(formFields[i].field, dataFields[j])
+                        ? 0
+                        : this.calculateFieldMatchScore(
+                              formFields[i],
+                              dataFields[j],
+                              currentPage,
+                              scoreConfig
+                          );
                 this.Logger.debug(
                     "Suitability of putting data field " +
                         j +
@@ -473,6 +484,8 @@ export class FormFilling {
         this.matchResult.usernameIndexArray = [];
         this.matchResult.passwordFieldsArray = [];
         this.matchResult.otherFieldsArray = [];
+        this.matchResult.passwordlessLoginArray = [];
+        this.matchResult.fieldHintFormArray = [];
         this.matchResult.requestCount = 0;
         this.matchResult.responseCount = 0;
         this.matchResult.requestIds = []; // the JSONRPC request Ids that reference this matchResult object (to allow deletion after async callback processing)
@@ -496,6 +509,10 @@ export class FormFilling {
             this.formFinderTimer = null;
         }
 
+        // Re-set below by fillAndSubmit only if this scan again finds a hidden login form to hold back
+        this.hiddenLoginPending = false;
+        this.formUtils.clearVisibilityCache();
+
         if (window.document.forms.length > 50) {
             this.Logger.debug(
                 "Too many forms on this page. Assuming it is not a login page" +
@@ -510,9 +527,20 @@ export class FormFilling {
             forms.push(window.document.forms.item(i));
         }
 
+        // One walk of the document per scan, shared by the orphaned fields and every form below.
+        const shadow = findOpenShadowRoots(window.document);
+        if (shadow.truncated) {
+            this.Logger.warn(
+                `Stopped looking for shadow roots after ${SHADOW_WALK_BUDGET_MS} ms; ` +
+                    `found ${shadow.roots.length} so far.`
+            );
+        }
+        this.scanShadowRoots = shadow.roots;
+        this.onShadowRootsScanned?.(shadow.roots);
+
         // Forcing a scan for orphaned fields on all pages. May need to change
         // this if real world performance is too slow.
-        const pseudoForm = this.scanForOrphanedFields(window.document);
+        const pseudoForm = this.scanForOrphanedFields(window.document, shadow.roots);
         if (pseudoForm) {
             forms = Array.prototype.slice.call(forms);
             forms.push(pseudoForm);
@@ -538,6 +566,7 @@ export class FormFilling {
         this.Logger.debug("findMatches processing " + forms.length + " forms");
 
         let searchSentToKeePass = false;
+        let wantFieldHints = false;
 
         // For every form, including any pseudo forms we created earlier
         for (let i = 0; i < forms.length; i++) {
@@ -555,7 +584,7 @@ export class FormFilling {
                 pwFields?: MatchedField[];
             };
             try {
-                scanResult = this.formUtils.getFormFields(form, false, 50);
+                scanResult = this.formUtils.getFormFields(form, false, 50, shadow.roots);
             } catch (e) {
                 this.Logger.debug("Lost interest in this form after finding too many fields" + e);
                 continue;
@@ -566,9 +595,7 @@ export class FormFilling {
 
             // We want to fill in this form if we find a password field but first
             // we check whether any whitelist or blacklist entries must override that behaviour
-            let interestingForm: boolean = null;
-
-            interestingForm = configManager.isFormInteresting(
+            const interestingForm: boolean = configManager.isFormInteresting(
                 form,
                 conf,
                 otherFields.map(f => f.field)
@@ -589,26 +616,65 @@ export class FormFilling {
                 otherFields.length <= 0 ||
                 otherFields[usernameIndex] == null;
 
-            if (noPasswordField && (noOtherField || interestingForm !== true)) {
-                this.Logger.debug(
-                    "No password field found in this form and either there are no other" +
-                        " fields or no whitelisted text field or form element"
-                );
-                continue;
+            // A form with no password field is still a login form when one of its fields is marked
+            // autocomplete=username (the first page of a two-step login). Such a form can have no
+            // usable username index, so it is not subject to the noOtherField rule.
+            const passwordlessLogin = isPasswordlessLoginForm(
+                !noPasswordField,
+                otherFields.map(f => f?.field?.locators[0]?.autocompleteValues)
+            );
+            // Such a form is kept when an entry for this URL knows one of its fields by id or name
+            // (a field hint form). Only those fields are filled, and it is never auto-submitted.
+            let hintedFields: MatchedField[] = [];
+            if (
+                noPasswordField &&
+                !passwordlessLogin &&
+                (noOtherField || interestingForm !== true)
+            ) {
+                const hintNames = this.fieldHintNamesFor(url.href);
+                hintedFields = hintNames ? formFieldsMatchingHints(otherFields, hintNames) : [];
+                if (hintedFields.length === 0) {
+                    if (hintNames === null && otherFields.some(isHintableField)) {
+                        wantFieldHints = true;
+                    }
+                    this.Logger.debug(
+                        "No password field found in this form and either there are no other" +
+                            " fields or no whitelisted text field or form element"
+                    );
+                    continue;
+                }
+                this.Logger.debug("Keeping a form because an entry knows one of its fields");
             }
+            const fieldHintForm = hintedFields.length > 0;
 
             let submitTargetNeighbour: HTMLElement;
-            if (noPasswordField) {
-                submitTargetNeighbour = otherFields[usernameIndex].DOMelement;
+            if (fieldHintForm) {
+                submitTargetNeighbour = hintedFields[0].DOMelement;
+            } else if (noPasswordField) {
+                const usernameAutocompleteField = otherFields.find(f =>
+                    isUsernameAutocomplete(f?.field?.locators[0]?.autocompleteValues)
+                );
+                submitTargetNeighbour = (
+                    otherFields[usernameIndex] ?? usernameAutocompleteField
+                ).DOMelement;
             } else {
                 submitTargetNeighbour = passwordFields[0].DOMelement;
             }
 
-            this.attachSubmitHandlers(form, submitTargetNeighbour, i);
+            // Enter in any of these fields counts as a submit attempt. This is what catches sign-in
+            // on pseudo forms, which never fire a submit event.
+            const enterFields: HTMLElement[] = [
+                ...(passwordFields ?? []).map(f => f.DOMelement),
+                usernameIndex >= 0 ? otherFields[usernameIndex]?.DOMelement : null,
+                submitTargetNeighbour
+            ];
+            this.attachSubmitHandlers(form, submitTargetNeighbour, i, enterFields);
 
             this.matchResult.usernameIndexArray[i] = usernameIndex;
             this.matchResult.passwordFieldsArray[i] = passwordFields;
             this.matchResult.otherFieldsArray[i] = otherFields;
+            this.matchResult.passwordlessLoginArray[i] = passwordlessLogin;
+            this.matchResult.fieldHintFormArray[i] = fieldHintForm;
             this.matchResult.submitTargets[i] = submitTargetNeighbour;
 
             // The entries returned from KeePass for every form will be identical (based on tab/frame URL)
@@ -627,6 +693,40 @@ export class FormFilling {
                 this.findLoginOp.formIndexes.push(i);
             }
         } // end of form for loop
+
+        if (
+            wantFieldHints &&
+            this.fieldHintsFinder &&
+            !this.fieldHintsRequestedUris.has(url.href) &&
+            this.store.state.KeePassDatabases.length > 0
+        ) {
+            this.fieldHintsRequestedUris.add(url.href);
+            this.fieldHintsFinder(url.href);
+        }
+    }
+
+    // The hint names for this URL, or null when they are not known yet.
+    private fieldHintNamesFor(uri: string): Set<string> | null {
+        return this.fieldHintNamesByUri.get(uri) ?? null;
+    }
+
+    // The background's answer to a hint request. A non-empty answer rescans the page so that the
+    // form is kept. A rescan with known hints never asks again.
+    public fieldHintsResultHandler(result: { uri: string; names: string[] }) {
+        if (!result || !this.fieldHintsRequestedUris.has(result.uri)) return;
+        if (this.fieldHintNamesByUri.has(result.uri)) return;
+
+        const names = new Set(
+            (result.names ?? []).filter(n => typeof n === "string" && n !== "")
+        );
+        this.fieldHintNamesByUri.set(result.uri, names);
+        if (names.size > 0) this.findMatchesInThisFrame();
+    }
+
+    // Forget all field hints, for example when the list of open databases changes.
+    public resetFieldHints() {
+        this.fieldHintNamesByUri.clear();
+        this.fieldHintsRequestedUris.clear();
     }
 
     // It's OK for this to take a few seconds - humans can't type that fast.
@@ -635,13 +735,15 @@ export class FormFilling {
     private async attachSubmitHandlers(
         form: HTMLFormElement,
         submitTargetNeighbour: HTMLElement,
-        formNumber: number
+        formNumber: number,
+        enterFields: HTMLElement[]
     ) {
         try {
             await Promise.resolve();
+            this.formUtils.clearVisibilityCache();
             const start = performance.now();
             const submitTarget = this.findSubmitButton(form, submitTargetNeighbour);
-            this.formSaving.addSubmitHandler(submitTarget, form);
+            this.formSaving.addSubmitHandler(submitTarget, form, enterFields);
             KeeLog.info(
                 "Submit handlers attached asynchronously to form " +
                     formNumber +
@@ -654,7 +756,7 @@ export class FormFilling {
         }
     }
 
-    private scanForOrphanedFields(doc) {
+    private scanForOrphanedFields(doc: Document, shadowRoots: ShadowRoot[]) {
         const t = new Date().getTime();
         const orphanedFields = [];
         let pseudoForm = null;
@@ -663,6 +765,12 @@ export class FormFilling {
         const items = doc.getElementsByTagName("input");
         for (const tag of items) {
             if (!tag.form) orphanedFields.push(tag);
+        }
+
+        // Controls in open shadow roots are not in document.forms or in any light-DOM form's
+        // elements. Those hosted in a real form are that form's; the rest are orphans.
+        for (const control of controlsInShadowRoots(shadowRoots)) {
+            if (!isHostedInForm(control)) orphanedFields.push(control);
         }
 
         if (orphanedFields.length > 0) {
@@ -698,6 +806,7 @@ export class FormFilling {
 
     public findLoginsResultHandler(entries: Entry[]) {
         if (!entries) return;
+        this.formUtils.clearVisibilityCache();
         const validEntries = entries.filter(
             e => Entry.getUsernameField(e) || Entry.getPasswordField(e)
         );
@@ -820,6 +929,24 @@ export class FormFilling {
         return matchResult;
     }
 
+    // Whether the password fields, the username field and any autocomplete=username field of the
+    // chosen form are editable by the user
+    private editableLoginFields(
+        passwordFields: MatchedField[],
+        otherFields: MatchedField[],
+        usernameIndex: number
+    ): boolean[] {
+        return [
+            ...(passwordFields ?? []).map(f => f?.DOMelement),
+            otherFields[usernameIndex]?.DOMelement,
+            ...otherFields
+                .filter(f => isUsernameAutocomplete(f?.field?.locators[0]?.autocompleteValues))
+                .map(f => f.DOMelement)
+        ]
+            .filter(el => el != null)
+            .map(el => isEditable(el));
+    }
+
     getMostRelevantForm(formIndex?: number) {
         const findMatchesResult = this.matchResult;
 
@@ -872,6 +999,9 @@ export class FormFilling {
         // Give up if we have no results for this frame (i.e. there were no forms to fill)
         if (!matchResult) return;
 
+        // Manual fills can happen long after the last scan, so visibility must be re-evaluated
+        this.formUtils.clearVisibilityCache();
+
         // We do some things differently if we're being manually asked to fill and
         // submit a specific matched entry
         const isMatchedLoginRequest =
@@ -892,6 +1022,10 @@ export class FormFilling {
         const form = matchResult.forms[matchResult.mostRelevantFormIndex];
         const passwordFields = matchResult.passwordFieldsArray[matchResult.mostRelevantFormIndex];
         const otherFields = matchResult.otherFieldsArray[matchResult.mostRelevantFormIndex];
+        const passwordlessLogin =
+            matchResult.passwordlessLoginArray[matchResult.mostRelevantFormIndex] === true;
+        const fieldHintForm =
+            matchResult.fieldHintFormArray?.[matchResult.mostRelevantFormIndex] === true;
 
         const orderedEntries = this.sortMatchedEntries(
             matchResult.entries[matchResult.mostRelevantFormIndex]
@@ -1008,6 +1142,28 @@ export class FormFilling {
                     this.Logger.info(
                         "Our selected entry has a low field match ratio so will not be auto-filled."
                     );
+                    // Hidden fields lower the match ratio, so a hidden login form ends up here and
+                    // never reaches the hold-back below. Hold it back too, so that a click that
+                    // reveals the form makes page.ts rescan.
+                    if (
+                        shouldDeferInvisibleAutofill({
+                            automated,
+                            isMatchedLoginRequest,
+                            mustAutoFillForm: matchResult.mustAutoFillForm,
+                            loginFieldsEditable: this.editableLoginFields(
+                                passwordFields,
+                                otherFields,
+                                matchResult.usernameIndexArray[matchResult.mostRelevantFormIndex]
+                            )
+                        })
+                    ) {
+                        this.hiddenLoginPending = true;
+                    }
+                    matchingLogin = null;
+                } else if (httpsEntryOnHttpPage(window.document.URL, matchingLogin.URLs)) {
+                    this.Logger.info(
+                        "Our selected entry only has https URLs and this page is http so it will not be auto-filled."
+                    );
                     matchingLogin = null;
                 }
             }
@@ -1089,8 +1245,30 @@ export class FormFilling {
                     if (matchingLogin.neverAutoSubmit) action.submit = false;
                 }
 
+                // Never auto-fill a hidden login form: wait for a user interaction that might reveal it
+                const loginFieldsEditable = this.editableLoginFields(
+                    passwordFields,
+                    otherFields,
+                    matchResult.usernameIndexArray[matchResult.mostRelevantFormIndex]
+                );
+                if (
+                    action.fill &&
+                    shouldDeferInvisibleAutofill({
+                        automated,
+                        isMatchedLoginRequest,
+                        mustAutoFillForm: matchResult.mustAutoFillForm,
+                        loginFieldsEditable
+                    })
+                ) {
+                    this.Logger.info("Not auto-filling an invisible login form (yet)");
+                    action.fill = false;
+                    action.submit = false;
+                    this.hiddenLoginPending = true;
+                }
+
                 if (action.fill || matchResult.mustAutoFillForm) {
                     this.Logger.debug("Going to auto-fill a form");
+                    this.hiddenLoginPending = false;
 
                     const features = this.store.state.KeePassDatabases.find(
                         db => db.fileName === matchingLogin.database.fileName
@@ -1104,14 +1282,16 @@ export class FormFilling {
                         matchingLogin.fields.filter(f => f.type !== "password"),
                         -1,
                         scoreConfig,
-                        automated
+                        automated,
+                        fieldHintForm
                     );
                     const lastFilledPasswords = this.fillManyFormFields(
                         passwordFields,
                         matchingLogin.fields.filter(f => f.type === "password"),
                         -1,
                         scoreConfig,
-                        automated
+                        automated,
+                        fieldHintForm
                     );
                     matchResult.formReadyForSubmit = true;
                     matchResult.lastFilledPasswords = lastFilledPasswords;
@@ -1172,7 +1352,8 @@ export class FormFilling {
         if (
             !matchResult.cannotAutoSubmitForm &&
             (action.submit || matchResult.mustAutoSubmitForm) &&
-            matchResult.formReadyForSubmit
+            matchResult.formReadyForSubmit &&
+            mayAutoSubmitForm(passwordlessLogin || fieldHintForm, isMatchedLoginRequest)
         ) {
             this.Logger.info("Auto-submitting form...");
             this.submitForm(form, submitTargetNeighbour);
@@ -1279,7 +1460,12 @@ export class FormFilling {
                 const value = buttons[i];
                 ...
             */
-        Array.from(form.ownerDocument.getElementsByTagName("button")).forEach(value => {
+        // Buttons can sit in the document or in an open shadow root
+        const scopes: ParentNode[] = [form.ownerDocument, ...this.scanShadowRoots];
+        const inScopes = (selector: string): Element[] =>
+            scopes.flatMap(scope => Array.from(scope.querySelectorAll(selector)));
+
+        inScopes("button").forEach((value: HTMLButtonElement) => {
             if (!value.isConnected) return;
             if (!value.type || value.type != "reset") {
                 const semanticValues: string[] = [];
@@ -1303,7 +1489,13 @@ export class FormFilling {
             }
         });
 
-        Array.from(form.getElementsByTagName("input")).forEach(value => {
+        // A real form's inputs, plus the inputs of its shadow roots (a pseudo form lists those itself)
+        const formInputs = (Array.from(form.getElementsByTagName("input")) as HTMLInputElement[]).concat(
+            this.formUtils
+                .shadowControlsOf(form, this.scanShadowRoots)
+                .filter(c => c.localName === "input") as HTMLInputElement[]
+        );
+        formInputs.forEach(value => {
             if (!value.isConnected) return;
             if (value.type != null) {
                 let semanticScore = 0;
@@ -1357,7 +1549,7 @@ export class FormFilling {
             }
         });
 
-        Array.from(form.ownerDocument.querySelectorAll("[role=button]:not(button)")).forEach(
+        inScopes("[role=button]:not(button)").forEach(
             (value: any) => {
                 if (!value.isConnected) return;
                 const semanticValues: string[] = [];
@@ -1435,34 +1627,8 @@ export class FormFilling {
         semanticWhitelistCache,
         semanticBlacklistCache
     ) {
-        //TODO:5: other languages
-        const goodWords = [
-            "submit",
-            "login",
-            "enter",
-            "log in",
-            "signin",
-            "sign in",
-            "next",
-            "continue"
-        ];
-        const badWords = [
-            "reset",
-            "cancel",
-            "back",
-            "abort",
-            "undo",
-            "exit",
-            "empty",
-            "clear",
-            "captcha",
-            "totp",
-            "forgot",
-            "dismiss",
-            "delete",
-            "show",
-            "reveal"
-        ];
+        const goodWords = SUBMIT_WORD_LIST;
+        const badWords = NOT_SUBMIT_WORD_LIST;
         let goodScore = false;
         let badScore = false;
 
@@ -1526,7 +1692,7 @@ export class FormFilling {
         let pendingMapStartDistance = 0;
 
         // eslint-disable-next-line no-cond-assign
-        while ((nodeA = nodeA.parentElement)) {
+        while ((nodeA = parentElementAcrossShadow(nodeA))) {
             const cachedNodeDistance = distanceMap.get(nodeA);
 
             // If we already know how far the parent is we can return early but we may have learnt about more nodes on our way
@@ -1540,7 +1706,7 @@ export class FormFilling {
             // we know we don't know how far this node is so lets implicitly store how far we have got so far
             pendingMap.push(nodeA);
 
-            if (nodeA.contains(nodeB)) {
+            if (isComposedAncestor(nodeA, nodeB)) {
                 found = true;
                 break;
             }
@@ -1670,13 +1836,26 @@ export class FormFilling {
         const loginFieldCount = entry.fields.filter(
             f => f.locators[0].id || f.locators[0].name || f.value
         ).length;
-        const formFieldCountForAutofill = passwordFields
+        // Hidden fields (honeypots, hidden captcha answers, tracking inputs) can never be matched
+        // by the entry, so they must not count against the ratio. The cache is built from the same
+        // arrays as passwordFields and otherFields, so its password-then-other order matches the
+        // concatenated field order. If every countable field looks hidden, fall back to counting
+        // them all so a wrong visibility verdict cannot make things worse.
+        const countableForAutofill = passwordFields
             .concat(otherFields)
-            .filter(
+            .map(
                 f =>
                     (f.field.type === "password" || f.field.type === "text") &&
-                    (f.field.locators[0].id || f.field.locators[0].name)
-            ).length;
+                    !!(f.field.locators[0].id || f.field.locators[0].name)
+            );
+        const visibleFlags = [...visibleFieldCache.password, ...visibleFieldCache.other];
+        const visibleCountableForAutofill = countableForAutofill.filter(
+            (countable, i) => countable && visibleFlags[i] !== false
+        ).length;
+        const formFieldCountForAutofill =
+            visibleCountableForAutofill > 0
+                ? visibleCountableForAutofill
+                : countableForAutofill.filter(countable => countable).length;
         const loginFieldCountForAutofill = entry.fields.filter(
             f =>
                 (f.type === "password" || f.type === "text") &&

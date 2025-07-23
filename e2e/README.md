@@ -1,0 +1,293 @@
+# End-to-end tests
+
+These tests load the built Chrome extension into a real Chromium and drive it against a mock
+Kee Vault and a local login site. They check the protocol, the read path (gating of DTO v1 and v2,
+autofill, popup search, icons, the field icon's popup), the write path (saving and updating from
+the popup, with the payloads the extension sends) and a non-English locale, without a real KeePass
+or Kee Vault account.
+
+Unit tests live in `src/` (`npm test`). This suite is separate: `npm run test:e2e`, configured by
+`vitest.e2e.config.ts`.
+
+## Running
+
+Prerequisites: Node 22.22 or later, and a Chromium or Chrome binary. The suite looks for
+`CHROME_PATH`, then `chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable` and
+`/snap/bin/chromium` on `PATH`.
+
+```bash
+npm ci
+npm run test:e2e:build   # builds the Chrome beta bundle into ./extension, then runs the suite
+npm run test:e2e         # runs against an existing ./extension (must be a Chrome build)
+```
+
+The suite needs a Chrome build. The Firefox build (`background.scripts`) is rejected with a message
+that says how to fix it.
+
+**Behaviour without a browser:** the suite prints why it skipped and exits 0. Set
+`E2E_REQUIRE_BROWSER=1` to fail instead. An unusable `CHROME_PATH` counts as "no browser".
+
+**Sandboxed agent environments:** building (`build:prepare` opens a Unix socket through `tsx`) and
+launching Chromium (which binds local ports) can be refused by a sandbox. Run those commands with
+the sandbox disabled. The snap-packaged Chromium cannot read `/tmp`, so the suite copies the build
+into `.testing-web-ext-e2e/` inside the repository and uses a profile directory there too.
+
+### Environment variables
+
+| Variable | Effect |
+|---|---|
+| `CHROME_PATH` | Browser executable to use. |
+| `E2E_REQUIRE_BROWSER=1` | Fail, instead of skipping, when no browser is found. |
+| `E2E_HEADED=1` | Show the browser window (headless is the default). |
+| `E2E_DEBUG_BROWSER=1` | Pipe the browser's own stderr into the test output. |
+
+### In CI
+
+Do not add this to `.github/workflows` without review. A suggested job for GitHub Actions:
+
+```yaml
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'npm'
+      - run: npm ci
+      - name: Install Chromium
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y chromium-browser || sudo snap install chromium
+      - name: Build and run the end-to-end tests
+        env:
+          E2E_REQUIRE_BROWSER: '1'
+        run: npm run test:e2e:build
+```
+
+If `chromium-browser` is only a snap stub on the runner, set `CHROME_PATH` to the snap binary
+(`/snap/bin/chromium`) instead. Setting `E2E_REQUIRE_BROWSER=1` stops a missing browser from
+silently passing the job.
+
+## What runs
+
+Each test file has its own browser, mock Kee Vault and login site. Files run one at a time, because
+the ports are fixed (see below).
+
+KeePassRPC must advertise `KPRPC_FEATURE_DTO_V2_R2`, but Kee Vault need not
+(`FeatureFlags.requiredEventSession`), so Kee Vault 1 still connects in DTO v1 mode during the Kee Vault 2
+rollout. The tests of v1 behaviour (`readV1`, `writeV1`, the v1 case in `gating` and case (b) in `leak`) cover
+that. Remove them with `requiredEventSession`. Every other suite uses DTO v2.
+
+| File | Scenarios |
+|---|---|
+| `tests/gating.e2e.test.ts` | The server advertises `KPRPC_FEATURE_DTO_V2` but not `_R2`: only v1 methods are used (Kee Vault 1). With `_R2` as well: `AllDatabasesAndIcons([false])` and `FindEntries`, and no v1 method. A KPRPCListener signal triggers a refresh. |
+| `tests/readV2.e2e.test.ts` | v2 autofill on a login form. Each automation behaviour (fill and submit outcomes). A password-only form. A username found only by its label and `autocomplete`. Popup search keeps `expiryTime` and resolves refId and inline icons. A signal refreshes the popup. |
+| `tests/readV1.e2e.test.ts` | Kee Vault 1 style v1 entries with legacy "KeePass username"/"KeePass password" names: autofill, no v2 method, and the popup shows Username/Password (checked in the state and in the value tooltip). The v1 database and entry icons arrive. |
+| `tests/expiry.e2e.test.ts` | Entry expiry. Chips for an expired and a soon-expiring entry, and the exact date when expanded. The notice for an expired matched entry: "OK" hides it, and it stays hidden when the popup opens again the same day. Hide mode leaves an expired entry out of search and auto-fill, and remind mode fills it. The Expires select is not shown for a session without the write flag, and is shown with it (default Never for a new entry). A new entry saved with Never sends `expiryTime: ""`. Updating with Keep sends no member and the stored expiry stays; a preset sends its ISO time, which the mock stores. The mode is set through the settings page, as a user does. |
+| `tests/writeV2.e2e.test.ts` | Save from the popup, DTO v2. A new entry from a login form: string `behaviour`, `valuePath` by role, `page: 1`, `name: null` on the default fields, no `uniqueID`, and no `expiryTime` (this session has no write flag), no icon without a favicon, cleaned matchers, 16-byte field UUIDs. A password-only form (no UserName). A label-only username (a Custom matcher with its label). Updates: the placeholder username and the page 2 "." field are sent back as stored (the raw placeholder, page, placeholder handling and matchers); the DOM-matched "." field keeps its page, placeholder and extra matchers; an edited "." field sends its new value with the rest kept; a deleted field is removed; an update to an entry in the second database uses that database's file name. Two `it.fails` tests record a product risk (see below). |
+| `tests/writeV1.e2e.test.ts` | Save from the popup, DTO v1 (Kee Vault). AddLogin with FFT types, page -1 and no v2 member. UpdateLogin of a Kee Vault entry. Both pin the released v1 behaviour of sending page-derived display names exactly as the page has them (no normalisation). |
+| `tests/testsite.e2e.test.ts` | The regression test site (`testsite/`), started on a free port, with DTO v2. Autofill of the login page, a hidden login (not filled before a click, filled after the click reveals it, and the clipped one never), and a large page. A first two-step page with one `autocomplete=username` field: filled, never auto-submitted (also with the entry or the global setting asking for it), and a plain search box is not a login form. Saves with DTO v2: the login, the registration (the e-mail is the username; a registration with an opaque-named e-mail next to a generic `name` Full name field; a Full name with passwords only is saved without a username), a single-page login retried after a wrong password (the second attempt is offered), the masked password (no asterisks offered), a password change (the new password is submitted), and an update offer after a changed password. Shadow DOM scenarios (flat, nested, a form added to a shadow root later, and a form in a closed details) are covered. Username detection (`src/page/loginFields.ts`): labels in Italian, Russian (placeholder and aria-label) and Japanese on opaque-named fields, a login with no hint at all, and a login-named field with an extra text field before the password, are filled. `it.fails` records one gap: a change form is not recorded as a password change. |
+| `tests/tutorial.e2e.test.ts` | The Kee tutorial (`tutorial-kee-pm`, static output), served from `TUTORIAL_SITE_DIR` (default `/home/luckyrat/dev/tutorial-kee-pm/public`), with DTO v2. Baseline for the login forms on steps 1, 3 and 4 (step 4 is a change-password form, whose new-password fields stay empty). Skipped with a message when the folder is missing. Serving code is in `e2e/harness/tutorialSite.ts`. |
+| `tests/icons.e2e.test.ts` | Icon references: a standard index resolves from the collection; a reference that never resolves stays empty with no error and one `AllIcons` call for its database; with the database closed (`AllIcons` answers null) it stays empty; a reference added after the list was read resolves with exactly one `AllIcons` call. |
+| `tests/locale.e2e.test.ts` | Browser language `de`: the default fields show as "Benutzername" and "Passwort" in the popup's value tooltip. Runs in its own browser. |
+| `tests/fieldIconPopup.e2e.test.ts` | Clicking the Kee icon of a matched field opens the browser popup with that frame's matched entries (a real mouse click; the popup is found as the action popup). The entry is listed with its resolved icon, username and title, the first entry has keyboard focus, and the password is not in the popup's markup. A synthetic click dispatched by page script opens nothing. |
+| `tests/generatorPopup.e2e.test.ts` | The password generator in the popup. Chosen in the page's context menu: the test right-clicks a field and calls Kee's real `chrome.contextMenus.onClicked` listener (`e2e/harness/menuHooks.ts` adds a hook to the **staged copy** of the background only), then drives the popup that `chrome.action.openPopup()` really opens. Covered: the generator opens with the field's `passwordrules` ("Suitable for" entry, `GeneratePasswordFromProfileWithoutBackup`, as the test's features include `KPRPC_FEATURE_DTO_V2_R2`), Insert and "Also copy" (checked each time), "Insert and copy" puts the password into the right-clicked field and nowhere else and closes the popup, the unticked option says "Insert", and a read-only field or a non-editable click offers Copy only. Back up on use: opening the generator stores no backup, "Insert and copy" stores exactly one `BackupGeneratedPassword` with the inserted password, and Copy in the popup's own menu stores exactly one with the copied password. Chosen in the popup's own menu: a password is generated on open (`GeneratePasswordWithoutBackup`) and Copy is the only action. **Not covered:** the keyboard command; a click that wakes a suspended background (that is where "nothing happens" came from: the woken background is not connected and its toolbar action is disabled, so `openPopup()` was rejected; Chromium's service worker cannot be restarted reliably from Puppeteer, so this was checked by hand in Firefox 160 with `extensions.background.idle.timeout` forced low); Firefox in general. |
+
+`it.fails` tests are the product risks that the suite can see but the product does not yet handle.
+Each has a `TODO` in its name and a comment. Such a test passes while the risk is present and must
+be changed to `it` once the product is fixed. Right now there are two in `writeV2`, both about updates that reset
+a stored icon (DTOV2_REMAINING_WORK.md section 1.3, MergeEntries copies the source icon): one for an
+entry whose icon could not be resolved, and one for a resolved icon when the page has no favicon.
+The test site suite (`testsite.e2e.test.ts`) has one more: a change form not recorded as a password change.
+
+The test names say what each one checks.
+
+## Architecture
+
+```
+e2e/
+  mock/
+    keeVaultMock.ts  mock Kee Vault: HTTPS page at app-dev.kee.pm:8087, JSON-RPC handler, call log
+    vaultModel.ts    the vault model (stored fields) and the v1 and v2 wire builders
+    writeRules.ts    what the server accepts, refuses and stores on AddEntry/UpdateEntry/AddLogin/UpdateLogin
+    fixtures.ts      default vaults used by the scenarios
+    loginSite.ts     HTTPS login site at login.example.com:8444 (plain forms, no scripts)
+    tls.ts           throwaway self-signed certificate, generated at run time
+  harness/
+    globalSetup.ts   checks the browser and build, stages the extension, writes the certificate
+    chrome.ts        browser discovery, build check, staging copy
+    session.ts       E2ESession: launches the browser, owns the servers, reads the popup state
+    popupDriver.ts   drives the popup by visible text (buttons, list items, fields, cards)
+    saveFlow.ts      submits a login form, then saves or updates from the popup
+    waitFor.ts       polling helpers (waitFor, quietWindow)
+    paths.ts         repository paths and the staging directory
+  tests/*.e2e.test.ts
+  harness/testSite.ts  starts testsite/server.mjs on a free port for testsite.e2e.test.ts
+vitest.e2e.config.ts  (repository root)
+```
+
+**Mock Kee Vault.** The vault page (`https://app-dev.kee.pm:8087/`) has
+`<div id="keeVaultMagic_existsHere">`. When the extension's content script injects
+`lib/linkContentScriptToKeeVaultWebsite.js`, the page answers `KeeAddonEnabled` by sending
+`{features}` through `window.messageToKeeAddon`. It then relays every JSON-RPC request the
+extension sends to `POST /rpc` on the Node process, and returns the answer with
+`messageToKeeAddon({message})`. It pings every 5 seconds. Server-initiated requests (such as
+`KPRPCListener`) come down an SSE stream, `GET /events`. The page holds no protocol logic. Everything
+is in `keeVaultMock.ts`.
+
+**Browser.** `puppeteer-core` (pinned to 25.16.0) starts Chromium in pipe mode with
+`enableExtensions`, and installs the staged copy with `browser.installExtension`. Chromium runs with
+`--host-resolver-rules` so that the two hosts resolve to `127.0.0.1`, and with
+`--ignore-certificate-errors` for the throwaway certificate.
+
+**Error capture.** Every page, worker and service worker is attached through the DevTools protocol.
+`Runtime.exceptionThrown` events (uncaught exceptions) fail the test. `console.error` output is
+recorded and shown only when a test fails.
+
+**Reading state.** The popup is opened as an extension page. Its Pinia store is read from
+`#main`'s `__vue_app__`, which is the same state the background keeps in sync.
+
+## Mock protocol
+
+The mock implements what `src/background/EventSession.ts`, `kprpcClient.ts` and `jsonrpcClient.ts`
+send and expect. These are the assumptions:
+
+- **Handshake:** the features are the only setup input. Event sessions have no SRP and no setup
+  message. The required features are copied from `FeatureFlags.requiredEventSession` (`required` without `KPRPC_FEATURE_DTO_V2_R2`, so Kee Vault 1 / DTO v1 servers still connect).
+- **Shapes (v1):** `GetAllDatabases` returns `{ dbs, config }` (config is `null`). `FindLogins`,
+  `AddLogin` and `UpdateLogin` return `EntryDto` (legacy `formFieldList`, `uRLs`, `hTTPRealm`).
+  `formFieldList` uses the legacy display names "KeePass username"/"KeePass password".
+- **Shapes (v2):** `AllDatabasesAndIcons` returns `[{ database, icons }]`. `AllDatabases` returns
+  `DatabaseDto2[]`. `FindEntries`, `AddEntry` and `UpdateEntry` return `EntryDto2` (`fields`,
+  `behaviour`, `icon` as `{refId|base64|index}`, `expiryTime` when set). `AllIcons` returns the
+  collection, or `null` for a database that is not open.
+- **Stored state:** the mock keeps what a server keeps (`MockField` in `vaultModel.ts`): a stored
+  value (a `{REF:...}` placeholder for KeePass's own UserName and Password), the resolved value, the
+  page, the placeholder handling and the matcher configs. The reads follow DTOV2_REMAINING_WORK.md
+  section 1.4: KeePass-property fields have `resolvedValue` and no `value`, "." fields have both,
+  empty fields are left out, null members are omitted, enums are names, and a field stored without a
+  UUID gets a new one on every read.
+- **Write rules (v2):** `writeRules.ts` applies section 1.3 to AddEntry, UpdateEntry, AddLogin and
+  UpdateLogin. The mock refuses (JSON-RPC error, recorded as unexpected, so the test fails) what the
+  server would refuse: an enum that is not a name string (a number, or an unknown name), a
+  UserName/Password value that is not a string, an UpdateEntry whose `oldLoginUUID` is not in that
+  database ("could not be resolved"), an unknown icon refId, and a page or field UUID of the wrong
+  type. It accepts what the server accepts and stores it as the server does: `uniqueID` ignored
+  (a new UUID is made on AddEntry); behaviour and authentication methods applied on AddEntry only;
+  fields replaced on update, with a stored placeholder kept when the incoming text is its resolved
+  text; `page` stored as `max(page, 1)`; `placeholderHandling` "Default" stored as null; null
+  matcher configs stored as an empty list, with null elements removed; the "." value stored raw;
+  `expiryTime` applied when the server advertises `KPRPC_FEATURE_ENTRY_EXPIRY_WRITE` (absent or null leaves it, `""` clears it, an ISO UTC string sets it, and any other value is refused; a member sent without the flag is refused too); the icon replaced on update, even when none is sent (MergeEntries); URLs
+  merged, or replaced for `urlMergeMode` 5. A matcher without a `matcherType` is Custom, as on the
+  server (`FieldMatcherType` is nullable).
+- **Write rules (v1):** the username and password are chosen by type (`FFTusername`,
+  `FFTpassword`), as in `KeePassRPCService.DTOV1.cs`, not by display name. Other fields become "."
+  fields named by `displayName`. Page -1 is stored as 1. The four flags map to one behaviour, and
+  the entry gets it on both add and update. What the legacy server does with an omitted icon on
+  update is not verified; the mock keeps the stored icon in that case.
+- **Gating:** the six v2 methods are answered with a JSON-RPC error (`-32601`) unless
+  `KPRPC_FEATURE_DTO_V2_R2` is advertised. The same error is recorded as an unexpected call, so
+  a test fails whenever the extension makes a call a real server would reject. Unknown methods are
+  handled the same way.
+- **Matching:** `FindLogins`/`FindEntries` match by host name when no uuid is given, and by uuid
+  when one is (as KeePassRPC does). Entries from the database named in `dbFileName` only.
+- **Signals:** `KPRPCListener` with params `[code]`. Code 4 causes a refresh.
+
+Values are invented. Icons are placeholder strings, not images. Field identities come from the
+legacy `FFTusername`/`FFTpassword` types (v1) and from `valuePath` `UserName`/`Password` (v2).
+
+## Adding a scenario
+
+1. Put the data in `e2e/mock/fixtures.ts` (a new vault function), or build it inline. The model is
+   `MockDatabase` / `MockEntry` in `vaultModel.ts`, and it produces both wire shapes.
+2. In a test file under `e2e/tests/`, use one `E2ESession` per file:
+
+   ```ts
+   describe.skipIf(!browserAvailable())("my area", () => {
+       let session: E2ESession;
+       beforeAll(async () => { session = await E2ESession.start(); }, 120000);
+       afterAll(async () => { await session?.close(); });
+       afterEach(async () => { await session.endTest(); });
+
+       it("does the thing", async () => {
+           await session.connectVault({ features: [...BASE_FEATURES, FEATURE_DTO_V2, FEATURE_DTO_V2_R2] });
+           const login = await session.openLoginPage("/login");
+           await waitFor(() => session.mock.callsTo("FindEntries").length > 0, { description: "..." });
+           // assert on session.mock.calls, session.mock.databases, the page, or session.popupState(popup)
+       });
+   });
+   ```
+
+3. Wait with `waitFor` (it polls and fails with a description). Do not add fixed sleeps. Use
+   `quietWindow(ms)` only to assert that something did *not* happen, and keep it short.
+4. `connectVault` resets the mock, reloads the vault page, and waits until the popup sees the
+   databases. The features are read by the vault page when it loads, so a new feature list needs
+   another `connectVault`.
+5. Write requests are recorded in `session.mock.calls` with their full `params`. Use
+   `session.mock.callsTo("AddEntry")[0].params` for write-path checks, and `session.mock.databases`
+   for the stored state after a write.
+
+Fixtures use `defaultLoginFields(username, password, matchers?)` for the default UserName and Password
+fields. A stored placeholder or a "." field is built by hand (see `richPersonalEntry` in
+`fixtures.ts`).
+
+**Driving the popup.** `e2e/harness/popupDriver.ts` clicks and types by visible text (`clickButton`,
+`clickListItem`, `setFieldText`, `hoverValueTooltip`), and selects an entry card by its title
+(`expandEntry`, `openEntryEditor`). `e2e/harness/saveFlow.ts` submits a login form and saves or updates
+from the popup (`submitAndSaveNew`, `submitAndOpenPopup`).
+
+- The popup takes the submitted data from the foreground tab when it connects. So submit the form
+  first, then open the popup. `session.openPopupWithSubmittedData()` opens it in a background tab
+  (so the login tab stays the foreground tab) and retries until the data is there.
+- Opening the editor (`openEntryEditor`) leaves the save state in the background, and the popup then
+  offers to continue saving instead of showing search. A test that only reads an entry uses
+  `expandEntry`. The background is shared by the tests of one file, so an editor-opening test can
+  change how a later test's popup looks.
+- The popup saves straight to the remembered group after one save, so the "Next" step is skipped.
+  `submitAndSaveNew` handles both cases, and the test asserts the database that was written.
+- `E2ESession.start({ lang: "de" })` starts the browser in another UI language.
+
+`session.endTest()` (in `afterEach`) fails the test on any uncaught exception, any unexpected
+JSON-RPC call, or any protocol error the page reports.
+
+## Debugging
+
+- Run one file: `npx vitest run -c vitest.e2e.config.ts e2e/tests/gating.e2e.test.ts`.
+- Watch the browser: `E2E_HEADED=1`.
+- See the browser's stderr: `E2E_DEBUG_BROWSER=1`.
+- Failure messages include recent `console.error` output from the extension and the pages.
+- Inspect what the extension asked for: `session.mock.calls`, `session.mock.unexpected`.
+- The staged extension and profiles are in `.testing-web-ext-e2e/`. Profiles are removed after
+  each file. Run `rm -rf .testing-web-ext-e2e` to clean up.
+
+## Not covered
+
+- **Real KeePassRPC.** The WebSocket transport, SRP, AES encryption and the real C# server
+  behaviour are not tested. The mock models only the event session, which is the Kee Vault path.
+  The v2 scenarios run over the event session because the mock is the only server here. They
+  check the extension's use of the DTOs, not the R2 server.
+- **Firefox.** The suite covers only the Chrome build.
+- **Insert into a field.** The success path of the generator's Insert (see `insertTarget`): the context menu and the keyboard command cannot be triggered from a test.
+- **Favicons.** The popup's favicon fetch is not exercised: headless tabs have no favicon, so a save
+  sends no icon. The icon-on-save path has no test.
+- **Translations.** Only German is checked, and only the default field names in the popup's tooltip.
+  The other locales and the save screens are not checked.
+- **Background-page internals.** Only the observable state is read (the popup store and the calls).
+  The content script's store is not read directly.
+- **Timing of negative assertions.** "Nothing was filled" is asserted with a short window after the
+  mock answered. A very slow fill would not be caught.
+
+## Known limitations
+
+- The vault and login sites use fixed ports (8087 and 8444). Test files therefore run one at a
+  time (`fileParallelism: false`).
+- A popup-driven test can be slowed by an animation or a late reply, so the helpers wait and retry
+  (`clickButton`, `expandEntry`, the search box). A wait that never ends fails with the description of
+  what it waited for.
+- **A lost reply in the popup (open question).** Once in a while, the details of an expanded entry
+  (the `findMatches` reply) never reached the popup: `FindEntries` was called, and no error was logged.
+  Asking again fixes it, and `expandEntry` does so after 2 seconds. The cause is not known. Dead
+  popup ports were checked and are not the explanation on their own. The product's reply path is the
+  place to look if this shows up outside the tests.
+- Each file starts a new browser (a few seconds each). The suite is about 20 seconds in total.

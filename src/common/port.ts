@@ -13,13 +13,13 @@ class ContentPortManager {
     //     }
     // };
 
-    public postMessage(msg: AddonMessage | VaultMessage) {
+    public postMessage = (msg: AddonMessage | VaultMessage) => {
         try {
             this.port.postMessage(msg);
         } catch (e) {
-            if (KeeLog && KeeLog.warn) KeeLog.warn("Failed to post a message. If the addon has just auto-updated this is expected.");
+            if (KeeLog && KeeLog.warn) KeeLog.warn("Failed to post a message: " + (e?.message ?? e) + ". If the addon has just auto-updated this is expected.");
         }
-    }
+    };
 
     public startup(name: string) {
         this.port = chrome.runtime.connect({ name });

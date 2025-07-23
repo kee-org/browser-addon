@@ -230,12 +230,20 @@ export class Utils {
         );
     }
 
+    // Random 16-byte UUID in the base64 form KeePassRPC uses for entry and field uuids. Field uuids
+    // are opaque to the server, so this only needs to be unique, not a standard RFC 4122 layout.
+    newGUIDBase64() {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        return btoa(String.fromCharCode(...bytes));
+    }
+
     base64urlDecode(input: string) {
         // I don't see why we do any replacements here. Seems a pointless waste of cycles. Needs testing and removal if I'm right.
         return atob(input.replace(/-/g, "+").replace(/_/g, "/"));
     }
 
-    binaryToByteArray(binary: string): Uint8Array {
+    binaryToByteArray(binary: string): Uint8Array<ArrayBuffer> {
         const len = binary.length;
         const buffer = new ArrayBuffer(len);
         const view = new Uint8Array(buffer);

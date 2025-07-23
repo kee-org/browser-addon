@@ -1,6 +1,11 @@
 <template>
     <div id="searchPanel" class="pb-6 pt-0 pr-0">
         <v-divider v-show="filteredMatches && filteredMatches.length > 0" class="mt-2" />
+        <v-list-subheader
+v-show="filteredMatches && filteredMatches.length > 0" class="text-center"
+            style="justify-content: center">
+            {{ $i18n("matches_for_this_site") }}
+        </v-list-subheader>
         <Entry
 v-for="(match, index) of filteredMatches" :key="match.entry.uuid" :ref="setNodesA"
             :entrySummary="match.entry" :isFirstInAList="index === 0" :frame-id="frameId"
@@ -15,7 +20,7 @@ v-for="(match, index) of filteredMatches" :key="match.entry.uuid" :ref="setNodes
         <v-list-subheader
 v-show="deduplicatedSearchResults && deduplicatedSearchResults.length > 0" class="text-center"
             style="justify-content: center">
-            {{ $i18n("matches_from_other_sites") }}
+            {{ $i18n("entries_for_other_sites") }}
         </v-list-subheader>
 
         <Entry
@@ -32,34 +37,57 @@ import { KeeLog } from "../../common/Logger";
 import { EntrySummary } from "../../common/model/EntrySummary";
 import { Entry as ModelEntry } from "../../common/model/Entry";
 import { SearcherMatchedOnly } from "../../common/SearcherMatchedOnly";
+import { configManager } from "../../common/ConfigManager";
 import { mapState } from "pinia";
 import useStore from "../../store";
+import { siteEntriesSectionEntries } from "../siteEntriesSection";
 
 export default {
     components: { Entry },
-    props: ["matchedEntriesIn", "frameId"],
+    // focusFirstMatch: move the keyboard focus to the first matched entry once there is one (done once).
+    props: ["matchedEntriesIn", "frameId", "focusFirstMatch"],
     emits: ["pref-entry-toggle"],
     data() {
         return {
-            filteredMatches: null,
+            filteredMatches: null as { entry: EntrySummary; originalIndex: number }[],
             uidMap: new Map<string, number>(),
             aNodes: [],
             bNodes: [],
             searchOnlyMatches: null as SearcherMatchedOnly,
-            matchedEntries: this.$props.matchedEntriesIn
+            matchedEntries: this.$props.matchedEntriesIn,
+            // URL of the tab the popup was opened on. Empty until looked up.
+            tabUrl: "",
+            focusedFirstMatch: false
         };
     },
     computed: {
-        ...mapState(useStore, ["currentSearchTerm", "searchResults"]),
+        ...mapState(useStore, [
+            "connected",
+            "showMatchedLogins",
+            "currentSearchTerm",
+            "searchResults",
+            "KeePassDatabases"
+        ]),
+        // The "Possible matches for this site" entries shown by KeeSiteEntries.vue. They are
+        // listed in this section too, so they are excluded from the other-sites results below.
+        // The save view is not visible to this component; when it is, this panel is hidden anyway.
+        siteEntries: function (): EntrySummary[] {
+            return siteEntriesSectionEntries({
+                expiredEntriesMode: configManager.current.expiredEntriesMode,
+                connected: this.connected,
+                loginsFound: this.showMatchedLogins,
+                currentSearchTerm: this.currentSearchTerm,
+                saveViewVisible: false,
+                tabUrl: this.tabUrl,
+                databases: this.KeePassDatabases
+            });
+        },
         deduplicatedSearchResults: function () {
             if (this.searchResults) {
-                if (this.matchedEntries) {
-                    return this.searchResults.filter(
-                        e => !this.matchedEntries.some(m => m.uuid === e.uuid)
-                    );
-                } else {
-                    return this.searchResults;
-                }
+                const shownUuids = new Set(
+                    [...(this.matchedEntries ?? []), ...this.siteEntries].map(e => e.uuid)
+                );
+                return this.searchResults.filter(e => !shownUuids.has(e.uuid));
             }
             return null;
         }
@@ -75,6 +103,12 @@ export default {
                 newVal,
                 this.onSearchOnlyMatchesComplete.bind(this)
             );
+        },
+        filteredMatches: function (newVal) {
+            if (this.focusFirstMatch && !this.focusedFirstMatch && newVal?.length > 0) {
+                this.focusedFirstMatch = true;
+                this.$nextTick(() => this.focusFirstMatchedEntry());
+            }
         }
     },
     beforeUpdate() {
@@ -84,6 +118,14 @@ export default {
     created() {
         KeeLog.debug("created. about to init");
         this.initAndSearchMatchedEntries(this.matchedEntries);
+    },
+    async mounted() {
+        try {
+            const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+            this.tabUrl = tab?.url ?? "";
+        } catch (e) {
+            KeeLog.warn("Could not read the current tab URL: " + e);
+        }
     },
     methods: {
         setNodesA(node) {
@@ -139,6 +181,11 @@ export default {
         exitList() {
             (document.getElementById("searchBox") as HTMLInputElement).focus();
         },
+        // The first entry card of the matched list. Its direct parent is this component's root.
+        focusFirstMatchedEntry() {
+            const card = this.$el?.querySelector(":scope > .v-card") as HTMLElement | null;
+            card?.focus();
+        },
         initAndSearchMatchedEntries(matchedEntries: ModelEntry[]) {
             if (matchedEntries) {
                 for (let i = 0; i < matchedEntries.length; i++) {
@@ -146,7 +193,8 @@ export default {
                 }
             }
             this.searchOnlyMatches = new SearcherMatchedOnly(
-                matchedEntries?.map(e => EntrySummary.fromEntry(e))
+                matchedEntries?.map(e => EntrySummary.fromEntry(e)),
+                configManager.current.expiredEntriesMode
             );
             KeeLog.debug("about to execute");
             this.searchOnlyMatches.execute(

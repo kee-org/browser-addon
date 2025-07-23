@@ -1,4 +1,9 @@
+import type { ExpiredEntriesMode } from "../expiry";
+
 export class SearchConfig {
+    // "hide" leaves expired entries out of the results (see common/expiry.ts). Defaults to "remind".
+    expiredEntriesMode?: ExpiredEntriesMode;
+
     // Kee will check the supplied version number and behave consistently
     // for each version, regardless of the current Kee addon version.
     // If you supply a config object, you must at least include this property

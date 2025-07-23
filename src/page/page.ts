@@ -2,7 +2,8 @@
 import { FormFilling } from "./formFilling";
 import { FormUtils } from "./formsUtils";
 import { FormSaving } from "./formSaving";
-import { PasswordGenerator } from "./PasswordGenerator";
+import { describeGeneratorTarget } from "./generatorTarget";
+import { blurFocusedField, fillContextTarget, forgetContextTarget, trackContextMenuTargets } from "./fieldFill";
 import { KeeLog } from "../common/Logger";
 import { configManager } from "../common/ConfigManager";
 import type { AddonMessage } from "../common/AddonMessage";
@@ -10,6 +11,8 @@ import { Action } from "../common/Action";
 import { Port } from "../common/port";
 import NonReactiveStore from "../store/NonReactiveStore";
 import { Mutation } from "../store/Mutation";
+import { findOpenShadowRoots } from "./shadowDom";
+import { extensionContextAlive } from "./extensionContext";
 
 /* This orchestrates the main functions of the add-on
 on all website pages except those containing a KPRPC server */
@@ -32,13 +35,12 @@ if (keeDuplicationCount) {
 } else {
     keeDuplicationCount = 0;
 }
+// eslint-disable-next-line no-useless-assignment -- pre-existing: each IIFE-bundled instance has its own var so duplicates are never detected
 keeDuplicationCount += 1;
 
 let formUtils: FormUtils;
 let formFilling: FormFilling;
 let formSaving: FormSaving;
-let passwordGenerator: PasswordGenerator;
-let frameId: number;
 let connected = false;
 let messagingPortConnectionRetryTimer: number;
 let pageShowFired = false;
@@ -46,10 +48,14 @@ let configReady = false;
 let missingPageShowTimer: number;
 let store: NonReactiveStore;
 let inputsObserver: MutationObserver;
+// Open shadow roots that inputsObserver already watches. Reset on pagehide, when the observer is disconnected.
+let observedShadowRoots = new WeakSet<ShadowRoot>();
 
 // Content scripts are injected into non-HTML documents such as SVGs.
 // We have no interest in this document if it has no body Node
 if (document.body) {
+    // Remembers the field of each right-click, for the generator's Insert button.
+    trackContextMenuTargets(document);
 
     inputsObserver = new MutationObserver((mutations, observer) => {
         // If we have already scheduled a rescan recently, no further action required
@@ -59,7 +65,7 @@ if (document.body) {
         // upgrade to a new version) we can force a disconnect to reduce error
         // log noise and potentially mitigate performance impacts of the ongoing
         // observation.
-        if (!chrome.runtime?.id) {
+        if (!extensionContextAlive()) {
             KeeLog.debug("we are dead so disconnecting the observer");
             observer.disconnect();
             return;
@@ -82,6 +88,10 @@ if (document.body) {
                             break;
                         }
                     }
+                    // A web component whose form is in its open shadow root has no light-DOM form
+                    if (!rescan && node instanceof Element && hostsFormControlsInShadowRoot(node)) {
+                        rescan = true;
+                    }
                 }
             }
         });
@@ -95,8 +105,37 @@ if (document.body) {
         }
     });
 
+    // The body observer does not see mutations inside shadow roots, so each open root that a scan
+    // finds is observed as well.
+    function observeShadowRoots(roots: ShadowRoot[]) {
+        for (const root of roots) {
+            if (observedShadowRoots.has(root)) continue;
+            observedShadowRoots.add(root);
+            inputsObserver.observe(root, { childList: true, subtree: true });
+        }
+    }
+
+    function hostsFormControlsInShadowRoot(node: Element): boolean {
+        return findOpenShadowRoots(node).roots.some(root => root.querySelector("form, input, select"));
+    }
+
+    // A click or focus may reveal a hidden login form that we held back from auto-filling.
+    // Rescan shortly after such an interaction, using the same timer the MutationObserver uses.
+    function onUserInteractionMaybeRevealingForm() {
+        if (!formFilling?.hiddenLoginPending) return;
+        if (formFilling.formFinderTimer !== null) return;
+        formFilling.formFinderTimer = window.setTimeout(
+            formFilling.findMatchesInThisFrame.bind(formFilling),
+            800
+        );
+    }
+
     function matchFinder(uri: string) {
         Port.postMessage({ findMatches: { uri } });
+    }
+
+    function fieldHintsFinder(uri: string) {
+        Port.postMessage({ fieldHints: { uri } } as AddonMessage);
     }
 
     function tutorialIntegration() {
@@ -123,30 +162,34 @@ if (document.body) {
         }
     }
 
-    function onFirstConnect(myFrameId: number) {
-        frameId = myFrameId;
-
+    function onFirstConnect() {
         KeeLog.attachConfig(configManager.current);
         formUtils = new FormUtils(KeeLog);
         formSaving = new FormSaving(Port.raw, KeeLog, formUtils);
         formFilling = new FormFilling(
             store,
             Port.raw,
-            frameId,
             formUtils,
             formSaving,
             KeeLog,
             configManager.current,
             matchFinder
         );
-        passwordGenerator = new PasswordGenerator(frameId);
+        formFilling.onShadowRootsScanned = observeShadowRoots;
+        formFilling.fieldHintsFinder = fieldHintsFinder;
 
         inputsObserver.observe(document.body, { childList: true, subtree: true });
+        document.addEventListener("click", onUserInteractionMaybeRevealingForm, true);
+        document.addEventListener("focusin", onUserInteractionMaybeRevealingForm, true);
 
         tutorialIntegration();
     }
 
     function startup() {
+        if (!extensionContextAlive()) {
+            KeeLog.debug("extension context is gone, so the messaging port will not be connected");
+            return;
+        }
         KeeLog.debug("content page starting");
 
         try {
@@ -155,6 +198,10 @@ if (document.body) {
                 KeeLog.warn("Failed to connect to messaging port. We'll try again later.");
             }
         } catch (ex) {
+            if (!extensionContextAlive()) {
+                KeeLog.debug("extension context is gone, so the messaging port will not be connected");
+                return;
+            }
             KeeLog.warn(
                 "Failed to connect to messaging port. We'll try again later. Exception message: " +
                 ex.message
@@ -162,6 +209,11 @@ if (document.body) {
         }
 
         messagingPortConnectionRetryTimer = window.setInterval(() => {
+            if (!extensionContextAlive()) {
+                KeeLog.debug("extension context is gone, so stopping messaging port retries");
+                clearInterval(messagingPortConnectionRetryTimer);
+                return;
+            }
             if (Port.raw == null) {
                 KeeLog.info("Messaging port was not established at page startup. Retrying now...");
                 try {
@@ -170,6 +222,11 @@ if (document.body) {
                         KeeLog.warn("Failed to connect to messaging port. We'll try again later.");
                     }
                 } catch (ex) {
+                    if (!extensionContextAlive()) {
+                        KeeLog.debug("extension context is gone, so stopping messaging port retries");
+                        clearInterval(messagingPortConnectionRetryTimer);
+                        return;
+                    }
                     KeeLog.warn(
                         "Failed to connect to messaging port. We'll try again later. Exception message: " +
                         ex.message
@@ -210,7 +267,7 @@ if (document.body) {
             }
 
             if (!connected) {
-                onFirstConnect(m.frameId);
+                onFirstConnect();
                 formFilling.findMatchesInThisFrame();
                 connected = true;
             } else if (m.action == Action.DetectForms) {
@@ -223,6 +280,8 @@ if (document.body) {
                 }
                 formFilling.removeKeeIconFromAllFields();
                 formSaving.removeAllSubmitHandlers();
+                // The open databases may have changed, so earlier field hints may be stale
+                formFilling.resetFieldHints();
 
                 if (store.state.entryUpdateStartedAtTimestamp >= Date.now() - 20000) {
                     formFilling.findMatchesInThisFrame({
@@ -237,9 +296,11 @@ if (document.body) {
             if (m.findMatchesResult) {
                 formFilling.findLoginsResultHandler(m.findMatchesResult);
             }
+            if (m.fieldHintsResult) {
+                formFilling.fieldHintsResultHandler(m.fieldHintsResult);
+            }
 
             if (m.action == Action.ManualFill && m.selectedEntryIndex != null) {
-                formFilling.closeMatchedLoginsPanel();
                 formFilling.fillAndSubmit(false, null, m.selectedEntryIndex);
             }
 
@@ -252,17 +313,31 @@ if (document.body) {
                 formFilling.executePrimaryAction();
             }
 
-            if (m.action == Action.GeneratePassword) {
-                passwordGenerator.createGeneratePasswordPanel();
+            // The password generator is shown in the popup. The background asks here which field it is
+            // for and whether that field can take the password (the popup then offers Insert).
+            if (m.action == Action.QueryGeneratorTarget) {
+                Port.postMessage({
+                    action: Action.QueryGeneratorTargetResult,
+                    generatorTarget: describeGeneratorTarget(m.insertFrom)
+                } as AddonMessage);
             }
 
-            if (m.action == Action.CloseAllPanels) {
-                passwordGenerator.closeGeneratePasswordPanel();
-                formFilling.closeMatchedLoginsPanel();
+            // The background could not open the popup, perhaps because of a browser dropdown under
+            // the focused field. Blurring the field closes it before the background tries again.
+            if (m.action == Action.DismissFieldOverlays) {
+                const blurred = blurFocusedField(document);
+                KeeLog.debug(
+                    "The popup did not open at first. " +
+                        (blurred ? "Blurred the focused field." : "No focused field to blur in this frame.")
+                );
             }
 
-            if (m.action == Action.ShowMatchedLoginsPanel) {
-                formFilling.createMatchedLoginsPanelInCenter(m.frameId);
+            // The value is only ever written into the field. It is not kept or logged here.
+            if (m.action == Action.FillContextTarget) {
+                Port.postMessage({
+                    action: Action.FillContextTargetResult,
+                    insertResult: fillContextTarget(m.value)
+                } as AddonMessage);
             }
         });
     }
@@ -276,16 +351,18 @@ if (document.body) {
     });
     window.addEventListener("pagehide", () => {
         inputsObserver.disconnect();
+        forgetContextTarget();
+        observedShadowRoots = new WeakSet<ShadowRoot>();
+        document.removeEventListener("click", onUserInteractionMaybeRevealingForm, true);
+        document.removeEventListener("focusin", onUserInteractionMaybeRevealingForm, true);
         if (Port.raw) Port.postMessage({ action: Action.PageHide });
         //TODO:f: work out why this can be null. Was never connected for some reason? E.g. background script bug or injected into a page type we can't support?
         formFilling?.removeKeeIconFromAllFields();
         Port.shutdown();
         connected = false;
-        frameId = undefined;
         formUtils = undefined;
         formSaving = undefined;
         formFilling = undefined;
-        passwordGenerator = undefined;
     });
 
 

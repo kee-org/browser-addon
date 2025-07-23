@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Create an account</h1>
+<form id="register-form" novalidate>
+    <label>Full name <input id="name" name="name" type="text"></label>
+    <label>Password <input id="f_p1" name="f_p1" type="password"></label>
+    <label>Confirm password <input id="f_p2" name="f_p2" type="password"></label>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="create">Create account</button>
+</form>
+</main>
+<script>
+document.getElementById("register-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var fullName = document.getElementById("name").value.trim();
+    var password = document.getElementById("f_p1").value;
+    if (!fullName) return TestSite.showError("Please enter your full name.");
+    if (password !== document.getElementById("f_p2").value) return TestSite.showError("The two passwords do not match.");
+    var account = TestSite.addAccount({ username: fullName, email: "", fullName: fullName, password: password });
+    TestSite.welcome(account);
+});
+</script>
+</body>
+</html>

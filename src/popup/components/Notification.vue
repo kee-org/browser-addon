@@ -13,9 +13,9 @@
             </p>
         </v-card-text>
         <v-card-actions>
-            <v-row justify="center" align="end" class="mb-1 mt-1">
+            <v-row class="mb-1 mt-1 justify-center align-end">
                 <v-col>
-                    <v-row align="end" class="ml-2 justify-left my-0">
+                    <v-row class="ml-2 justify-left my-0 align-end">
                         <v-btn
 v-for="(but, index) of notification.buttons" :id="but.id" :key="index" class="mr-4 my-2"
                             @click="
@@ -57,21 +57,20 @@ export default {
     }),
     methods: {
         dispatchActionResponse(id: string, action: ButtonAction, data: { [id: string]: string }) {
-            const pm = Port.postMessage;
             switch (action) {
                 case "enableHighSecurityKPRPCConnection":
                     configManager.current.connSLClient = 3;
                     configManager.save();
                     break;
                 case "loadUrlUpgradeKee":
-                    pm({ loadUrlUpgradeKee: true });
+                    Port.postMessage({ loadUrlUpgradeKee: true });
                     break;
                 case "disableNotifyWhenEntryUpdated":
                     configManager.current.notifyWhenEntryUpdated = false;
                     configManager.save();
                     break;
                 case "launchLoginEditorFromNotification":
-                    pm({
+                    Port.postMessage({
                         loginEditor: {
                             uuid: data.uuid,
                             DBfilename: data.fileName
@@ -79,11 +78,10 @@ export default {
                     } as AddonMessage);
                     break;
             }
-            pm({ removeNotification: id } as AddonMessage);
+            Port.postMessage({ removeNotification: id } as AddonMessage);
         },
         closeNotification(id: string) {
-            const pm = Port.postMessage;
-            pm({ removeNotification: id } as AddonMessage);
+            Port.postMessage({ removeNotification: id } as AddonMessage);
         }
     }
 };

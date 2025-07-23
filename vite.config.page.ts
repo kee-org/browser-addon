@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
-import { sharedConfig } from "./vite.config";
-import { isBeta, isDev, r } from "./scripts/utils";
-import packageJson from "./package.json";
+import { sharedConfig } from "./vite.config.ts";
+import { isBeta, isDev, r } from "./scripts/utils.ts";
+import packageJson from "./package.json" with { type: "json" };
 
 // bundling the content script using Vite
 export default defineConfig({
@@ -30,10 +30,12 @@ export default defineConfig({
             name: packageJson.name,
             formats: ["iife"]
         },
-        rollupOptions: {
+        rolldownOptions: {
             output: {
                 entryFileNames: "index.global.js",
-                extend: true
+                extend: true,
+                // Rolldown omits "use strict" from IIFE output by default; keep ES module semantics
+                strict: true
             }
         },
         reportCompressedSize: false,

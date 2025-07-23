@@ -47,7 +47,8 @@ export default {
                 {
                     version: 1,
                     searchAllDatabases: configManager.current.searchAllOpenDBs,
-                    maximumResults: 50
+                    maximumResults: 50,
+                    expiredEntriesMode: configManager.current.expiredEntriesMode
                 }
             );
         },

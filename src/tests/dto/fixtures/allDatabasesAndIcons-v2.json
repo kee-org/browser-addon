@@ -1,0 +1,57 @@
+[
+  {
+    "database": {
+      "name": "Personal",
+      "fileName": "personal.kdbx",
+      "icon": null,
+      "active": true,
+      "root": {
+        "title": "Personal",
+        "uniqueID": "cm9vdC1ncm91cC0wMDAx",
+        "icon": { "index": "49" },
+        "path": "Personal",
+        "childLightEntries": [
+          {
+            "urls": ["https://news.example.org/"],
+            "title": "News site",
+            "uniqueID": "cm9vdC1lbnRyeS0wMDAx",
+            "usernameName": "Username",
+            "usernameValue": "alice",
+            "icon": { "refId": "ab12" },
+            "authenticationMethods": ["password"]
+          }
+        ],
+        "childGroups": []
+      }
+    },
+    "icons": {
+      "databaseIcon": { "base64": "PERSONAL-DB-ICON" },
+      "custom": [{ "refId": "AB12", "base64": "PERSONAL-CUSTOM-AB12" }],
+      "standard": [
+        { "index": "0", "base64": "STANDARD-0" },
+        { "index": "49", "base64": "STANDARD-49" }
+      ]
+    }
+  },
+  {
+    "database": {
+      "name": "Work",
+      "fileName": "work.kdbx",
+      "icon": null,
+      "active": false,
+      "root": {
+        "title": "Work",
+        "uniqueID": "cm9vdC1ncm91cC0wMDAy",
+        "icon": { "index": "49" },
+        "path": "Work",
+        "childLightEntries": [],
+        "childGroups": []
+      }
+    },
+    "icons": {
+      "databaseIcon": null,
+      "custom": [{ "refId": "CD34", "base64": "WORK-CUSTOM-CD34" }],
+      "standard": []
+    }
+  }
+]

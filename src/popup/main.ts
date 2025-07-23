@@ -8,6 +8,9 @@ import { AddonMessage } from "../common/AddonMessage";
 import { Port } from "../common/port";
 import { createPinia } from "pinia";
 import { Action } from "../common/Action";
+import { deliverFindMatchesResult } from "./updateTarget";
+import { deliverSiteEntryDetails } from "./siteEntryDetails";
+import { deliverChangePasswordResult } from "./changePasswordFlow";
 import "../styles";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
@@ -31,21 +34,28 @@ async function start() {
         try {
             vueApp = createApp({
                 mounted: function () {
-                    // This can wait until after the popup app has rendered, at least until there is
-                    // some way to launch in password generation mode
+                    // Needed by the password generator. Only the generator reads the answer, so
+                    // this can wait until after the popup app has rendered.
                     Port.postMessage({
-                        action: Action.GetPasswordProfiles
+                        action: Action.GetPasswordProfiles,
+                        passwordRules: m.generatorLaunch?.passwordRules
                     });
                 },
                 render: () => h(App, {
                         matchedEntries: !m.entries ? null : m.entries,
-                        frameId: m.frameId
+                        frameId: m.frameId,
+                        generatorLaunch: m.generatorLaunch,
+                        matchesLaunch: !!m.matchesLaunch
                 })
             });
 
             const vuetify = createVuetify({
                 components,
                 directives,
+                // Vuetify 4 no longer uppercases button text by default; keep the Vuetify 3 appearance
+                defaults: {
+                    VBtn: { class: "text-uppercase" }
+                },
                 theme: {
                     defaultTheme: configManager.activeTheme,
                     themes: {
@@ -96,8 +106,9 @@ async function start() {
             // This maybe could be moved to onMounted once all vuex state is changed before this popup is opened.
             window.setTimeout(() => {
                 window.focus();
+                // A popup opened from a page field icon keeps the keyboard focus on its first match.
                 const sb = $("#searchBox");
-                if (sb) sb.focus();
+                if (sb && !m.matchesLaunch) sb.focus();
                 window.scrollTo(0, 0);
             }, 50);
         } catch (e) {
@@ -109,10 +120,26 @@ async function start() {
             return;
         }
 
-        if (store?.connected && m.findMatchesResult) {
+        // Expanding an entry in the "Possible matches for this site" section asks for its details too.
+        if (m.findMatchesResult) {
+            deliverSiteEntryDetails(JSON.parse(JSON.stringify(m.findMatchesResult)));
+        }
+
+        // An empty answer means the entry no longer exists, so there is nothing to store.
+        if (store?.connected && m.findMatchesResult?.length) {
             store.updateSearchResultWithFullDetails(
                 JSON.parse(JSON.stringify(m.findMatchesResult[0]))
             );
+        }
+
+        // Answers a pending "update existing entry" lookup (see updateTarget.ts), if there is one.
+        if (m.findMatchesResult) {
+            deliverFindMatchesResult(JSON.parse(JSON.stringify(m.findMatchesResult)));
+        }
+
+        // Answers the "Change password" button's lookup (see changePasswordFlow.ts).
+        if (m.changePasswordResult) {
+            deliverChangePasswordResult(JSON.parse(JSON.stringify(m.changePasswordResult)));
         }
     });
 

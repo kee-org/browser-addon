@@ -3,7 +3,7 @@
         <template #default="{ isHovering, props }">
             <v-card
             :data-index="dataIndex"
-v-bind="props" ref="card" :tabindex="`${tabindex}`" :elevation="isHovering ? 12 : 3" class="my-2"
+v-bind="props" ref="card" :tabindex="`${tabindex}`" :elevation="isHovering ? 5 : 2" class="my-2"
                 :ripple="false" @focusin="focusin" @focusout="focusout"
                 @keyup.context-menu.stop.prevent="showFullDetails" @keyup.arrow-down.stop.prevent="nextInList"
                 @keyup.arrow-up.stop.prevent="prevInList" @keyup.arrow-right.stop.prevent="showFullDetails"
@@ -20,13 +20,33 @@ class="mr-3 ml-12 my-0"
                                 <v-container fluid class="ma-0 pa-0" style="padding: 0px;">
                                     <v-row no-gutters class="my-0">
                                         <v-col class="text-truncate">
-                                            {{ entrySummary.title }}
+                                            <div class="d-flex align-center ga-1">
+                                                <span class="text-truncate" style="min-width: 0">{{ entrySummary.title }}</span>
+                                                <span v-if="leakWarning" role="img" :aria-label="leakWarning"
+                                                    class="text-error flex-shrink-0 d-inline-flex">
+                                                    <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
+                                                        <span>{{ leakWarning }}</span>
+                                                    </v-tooltip>
+                                                    <mdi-shield-alert />
+                                                </span>
+                                            </div>
+                                        </v-col>
+                                        <!-- The chip is its own column: the title column's text is the entry title (the e2e driver matches it). -->
+                                        <v-col v-if="expiryInfo" cols="auto" class="d-flex align-center pl-1">
+                                            <span class="flex-shrink-0 d-inline-flex kee-expiry-chip">
+                                                <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
+                                                    <span>{{ expiryInfo.tooltip }}</span>
+                                                </v-tooltip>
+                                                <v-chip size="x-small" label variant="flat" :color="expiryInfo.severity">
+                                                    {{ expiryInfo.text }}
+                                                </v-chip>
+                                            </span>
                                         </v-col>
                                     </v-row>
                                     <v-row no-gutters class="my-0">
                                         <v-col
 :style="`${expanded ? 'visibility:hidden' : ''}`"
-                                            class="text-truncate text-caption">
+                                            class="text-truncate text-body-small">
                                             {{ usernameDisplayValue }}
                                         </v-col>
                                     </v-row>
@@ -46,6 +66,8 @@ variant="elevated" color="secondary" size="x-small" icon
                 <v-card-text class="text-truncate" style="cursor: default; padding: 0px;">
                     <v-slide-y-transition>
                         <v-container v-if="expanded && !!entrySummary.fullDetails" class="my-0 pa-0 mx-2">
+                            <v-sheet v-if="leakDetail" class="text-error text-body-small my-2">{{ leakDetail }}</v-sheet>
+                            <v-sheet v-if="expiryExact" class="text-body-small my-2">{{ expiryExact }}</v-sheet>
                             <Field v-for="f of allFields" :key="f.uuid" :field="f" />
                             <v-sheet class="my-0" style="display: flex; justify-content: space-between;">
                                 <v-sheet class="text-truncate">
@@ -56,7 +78,7 @@ location="top" :disabled="!entryPathIsLong"
                                             <span>{{ fullEntryPath }}</span>
                                         </v-tooltip>
                                         <mdi-folder class="mr-2" />
-                                        <span class="text-truncate text-caption py-1">{{
+                                        <span class="text-truncate text-body-small py-1">{{
                                             entryPath
                                         }}</span>
                                     </v-sheet>
@@ -65,18 +87,26 @@ location="top" :disabled="!entryPathIsLong"
                                             <span>{{ entrySummary.url }}</span>
                                         </v-tooltip>
                                         <mdi-cloud class="mr-2" />
-                                        <span class="text-truncate text-caption py-1">{{
+                                        <span class="text-truncate text-body-small py-1">{{
                                             entryDomain
                                         }}</span>
                                     </v-sheet>
                                 </v-sheet>
 
-                                <v-sheet class="ma-2 shrink">
+                                <v-sheet class="ma-2 shrink d-flex ga-2">
+                                    <v-btn v-if="changePasswordUiEnabled && changePasswordSourceUrl" size="small" location="bottom left" icon
+                                        :aria-label="$i18n('change_password_button_tooltip')" :disabled="changePasswordBusy"
+                                        @click.stop.prevent="changePassword">
+                                        <mdi-key-change />
+                                        <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
+                                            <span>{{ $i18n('change_password_button_tooltip') }}</span>
+                                        </v-tooltip>
+                                    </v-btn>
                                     <v-btn size="small" location="bottom left" icon="mdi-pencil" @click="editEntry">
                                     </v-btn>
                                 </v-sheet>
                             </v-sheet>
-                            <v-row v-if="isMatchedEntry" justify="space-between" align="center">
+                            <v-row class="justify-space-between align-center" v-if="isMatchedEntry">
                                 <v-col class="text-truncate pt-0 ma-0">
                                     <v-divider class="mt-4 mx-5"></v-divider>
                                     <v-checkbox
@@ -100,14 +130,18 @@ import { Port } from "../../common/port";
 import useStore from "../../store";
 import { KeeURL } from "../../common/KeeURL";
 import { Action } from "../../common/Action";
-import { supplementEntryState } from "../supplementEntryState";
-import { reconcileURLs } from "../reconcileURLs";
+import { saveStateForExistingEntry } from "../updateTarget";
 import { SaveState } from "../../common/SaveState";
 import { Entry } from "../../common/model/Entry";
 import { EntrySummary } from "../../common/model/EntrySummary";
 import { tooltipDelay } from "../../common/Timings";
 import { mapState } from "pinia";
+import { CHANGE_PASSWORD_UI_ENABLED, firstHttpUrl, resolveChangePasswordTarget, isHttpUrl } from "../changePasswordFlow";
 import { $STR } from "~/common/DollarPolyfills";
+import { passwordLeakDetail, passwordLeakWarning } from "../../common/passwordLeak";
+import { configManager } from "../../common/ConfigManager";
+import { expiryStatus, readReminderDays } from "../../common/expiry";
+import { expiryChip, expiryExactText, expiryTooltip } from "../../common/expiryDisplay";
 
 export default {
     components: { Field },
@@ -120,7 +154,9 @@ export default {
     data: () => ({
         expanded: false,
         focussed: false,
-        tooltipDelay: tooltipDelay
+        tooltipDelay: tooltipDelay,
+        changePasswordBusy: false,
+        changePasswordUiEnabled: CHANGE_PASSWORD_UI_ENABLED
     }),
     computed: {
         ...mapState(useStore, ["saveState"]),
@@ -168,6 +204,34 @@ export default {
             const e = this.entrySummary.fullDetails as Entry;
             return e.database.name + " > " + e.parentGroup.path;
         },
+        // Data-breach warning for the title row and the expanded details. Both are "" when there is none.
+        leakWarning: function () {
+            const e = this.entrySummary as EntrySummary;
+            return passwordLeakWarning(e.passwordLeaked, e.passwordLeakCount);
+        },
+        leakDetail: function () {
+            const e = this.entrySummary as EntrySummary;
+            return passwordLeakDetail(e.passwordLeaked, e.passwordLeakCount);
+        },
+        // "Expired" or "Expires in N days" (see expiryChip), with its tooltip. Null when there is nothing
+        // to report.
+        expiryInfo: function () {
+            const e = this.entrySummary as EntrySummary;
+            if (!e.expiryTime) return null;
+            const status = expiryStatus(e.expiryTime, Date.now(), readReminderDays(configManager.current.expiryReminderDays));
+            const chip = expiryChip(status);
+            return chip ? { ...chip, tooltip: expiryTooltip(e.expiryTime) } : null;
+        },
+        // The exact expiry for the expanded view, or "" when the entry does not expire.
+        expiryExact: function () {
+            const e = this.entrySummary as EntrySummary;
+            return e.expiryTime ? expiryExactText(e.expiryTime) : "";
+        },
+        // The entry's first http(s) URL, or null when there is none (the button is then hidden).
+        changePasswordSourceUrl: function () {
+            const e = this.entrySummary.fullDetails as Entry;
+            return firstHttpUrl(e?.URLs);
+        },
         isMatchedEntry: function () {
             const e = this.entrySummary as EntrySummary;
             return typeof e.isPreferredMatch === "boolean";
@@ -196,14 +260,8 @@ export default {
             this.expanded = false;
         },
         async editEntry() {
-            const ss = this.saveState as SaveState;
             const entry = this.entrySummary.fullDetails as Entry;
-            const updatedSaveState = Object.assign({}, ss);
-            const { urls, showWarning } = await reconcileURLs(entry.URLs, ss.submittedData?.url);
-            updatedSaveState.newEntry = supplementEntryState(entry, ss, urls);
-            updatedSaveState.titleResetValue = entry.title;
-            updatedSaveState.lastActiveAt = new Date();
-            updatedSaveState.showURLMismatchWarning = showWarning;
+            const updatedSaveState = await saveStateForExistingEntry(this.saveState as SaveState, entry);
             //TODO: Confirm that we don't have to roundtrip JSON here too
 //            this.updateSaveState(JSON.parse(JSON.stringify(updatedSaveState)));
             this.updateSaveState(updatedSaveState);
@@ -264,6 +322,23 @@ export default {
         },
         exitList() {
             this.$emit("move-out-of-list");
+        },
+        // Opens the site's change-password page, or the entry's own URL when none is found.
+        async changePassword() {
+            const url = this.changePasswordSourceUrl;
+            if (!url || this.changePasswordBusy) return;
+            this.changePasswordBusy = true;
+            try {
+                const target = await resolveChangePasswordTarget(url, {
+                    send: msg => Port.postMessage(msg)
+                });
+                if (isHttpUrl(target)) {
+                    chrome.tabs.create({ url: target });
+                    window.close();
+                }
+            } finally {
+                this.changePasswordBusy = false;
+            }
         },
         onPreferredEntryClick() {
             // json may be unncessary

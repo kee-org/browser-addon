@@ -1,0 +1,26 @@
+[
+  {
+    "db": {
+      "name": "Kee Vault",
+      "iconImageData": "",
+      "root": { "title": "Kee Vault", "uniqueID": "a2VldmF1bHQtcm9vdC0wMQ==", "iconImageData": "", "path": "Kee Vault" },
+      "active": true
+    },
+    "parent": { "title": "Web", "uniqueID": "a2VldmF1bHQtZ3JvdXAtMDE=", "iconImageData": "", "path": "Kee Vault/Web" },
+    "iconImageData": "",
+    "alwaysAutoFill": false,
+    "alwaysAutoSubmit": false,
+    "neverAutoFill": false,
+    "neverAutoSubmit": false,
+    "priority": 0,
+    "uRLs": ["https://login.example.com/"],
+    "matchAccuracy": 50,
+    "hTTPRealm": "",
+    "uniqueID": "a2VldmF1bHQtZW50cnktMDAx",
+    "title": "Vault login",
+    "formFieldList": [
+      { "displayName": "KeePass username", "name": "user", "value": "erin@example.com", "id": "username", "type": "FFTusername", "page": 1 },
+      { "displayName": "KeePass password", "name": "pass", "value": "v4ult-pass", "id": "password", "type": "FFTpassword", "page": 1 }
+    ]
+  }
+]

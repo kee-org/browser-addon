@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in (shadow DOM in a collapsed section) | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Sign in (collapsed section)</h1>
+<p>The sign-in form is a web component with an open shadow root, inside a closed details element.</p>
+<details id="more">
+<summary id="more-summary">More sign-in options</summary>
+<shadow-login-form></shadow-login-form>
+</details>
+</main>
+<script>
+// The same form markup as shadow-login.html.
+var FORM = '<form id="shadow-form" novalidate>' +
+    '<label>Username or e-mail <input id="username" name="username" type="text" autocomplete="username"></label>' +
+    '<label>Password <input id="password" name="password" type="password" autocomplete="current-password"></label>' +
+    '<p id="error" class="error" role="alert" hidden></p>' +
+    '<button type="submit" id="sign-in">Sign in</button></form>';
+
+class ShadowLoginForm extends HTMLElement {
+    connectedCallback() {
+        if (this.shadowRoot) return;
+        var root = this.attachShadow({ mode: "open" });
+        root.innerHTML = FORM;
+        root.getElementById("shadow-form").addEventListener("submit", function (event) {
+            event.preventDefault();
+            var form = event.currentTarget;
+            var account = TestSite.checkLogin(form.username.value.trim(), form.password.value);
+            if (!account) {
+                var error = root.getElementById("error");
+                error.textContent = "The username or password is wrong. Please try again.";
+                error.hidden = false;
+                return;
+            }
+            TestSite.welcome(account);
+        });
+    }
+}
+customElements.define("shadow-login-form", ShadowLoginForm);
+</script>
+</body>
+</html>

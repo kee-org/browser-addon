@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Large page | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>A page with a very large DOM</h1>
+<p>About 9,000 generated elements, including nested open shadow roots, come before the login form.
+Use it to check how long a scan takes. The form is at the bottom of the page.</p>
+</main>
+<div id="noise"></div>
+<script>
+// Generated before the form, so that the form is far down the document.
+(function () {
+    var noise = document.getElementById("noise");
+    var fragment = document.createDocumentFragment();
+    for (var i = 0; i < 3000; i++) {
+        var row = document.createElement("div");
+        row.className = "row row-" + (i % 17);
+        row.innerHTML = "<span>Item " + i + "</span><span class=\"meta\">" + (i * 7 % 101) + "</span>";
+        fragment.appendChild(row);
+    }
+    noise.appendChild(fragment);
+
+    // 60 hosts, each with an open shadow root that holds a host with its own open shadow root.
+    for (var h = 0; h < 60; h++) {
+        var outer = document.createElement("div");
+        outer.className = "widget";
+        var outerRoot = outer.attachShadow({ mode: "open" });
+        for (var j = 0; j < 20; j++) {
+            var inner = document.createElement("section");
+            inner.innerHTML = "<p>Widget " + h + "." + j + "</p><button type=\"button\">Action</button>";
+            outerRoot.appendChild(inner);
+        }
+        var deep = document.createElement("div");
+        var deepRoot = deep.attachShadow({ mode: "open" });
+        deepRoot.innerHTML = "<span>Nested " + h + "</span><span>Nested two</span>";
+        outerRoot.appendChild(deep);
+        noise.appendChild(outer);
+    }
+})();
+</script>
+<main>
+<h2>Sign in</h2>
+<form id="login-form" novalidate>
+    <label>Username or e-mail <input id="username" name="username" type="text" autocomplete="username"></label>
+    <label>Password <input id="password" name="password" type="password" autocomplete="current-password"></label>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="sign-in">Sign in</button>
+</form>
+</main>
+<script>
+document.getElementById("login-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var form = event.currentTarget;
+    var account = TestSite.checkLogin(form.username.value.trim(), form.password.value);
+    if (!account) {
+        TestSite.showError("The username or password is wrong. Please try again.");
+        return;
+    }
+    TestSite.welcome(account);
+});
+</script>
+</body>
+</html>

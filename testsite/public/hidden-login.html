@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in (dropdown) | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+<script>
+// ?variant=clipped: the form is never revealed by a click. It stays in the page, clipped to nothing.
+if (window.location.search.indexOf("variant=clipped") >= 0) document.documentElement.className = "clipped";
+</script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Welcome to the test bank</h1>
+<button type="button" id="reveal-login" aria-expanded="false" aria-controls="signin-menu">Sign in</button>
+<div id="signin-menu" hidden>
+<form id="login-form" novalidate>
+    <label>Username <input id="username" name="username" type="text" autocomplete="username"></label>
+    <label>Password <input id="password" name="password" type="password" autocomplete="current-password"></label>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="sign-in">Sign in</button>
+</form>
+</div>
+</main>
+<script>
+(function () {
+    var menu = document.getElementById("signin-menu");
+    var reveal = document.getElementById("reveal-login");
+    // The clipped variant has no reveal button, so the form is shown (clipped by CSS) at once.
+    if (document.documentElement.className === "clipped") {
+        menu.hidden = false;
+        reveal.hidden = true;
+    }
+    reveal.addEventListener("click", function () {
+        menu.hidden = !menu.hidden;
+        reveal.setAttribute("aria-expanded", String(!menu.hidden));
+    });
+    document.getElementById("login-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var form = event.currentTarget;
+        var account = TestSite.checkLogin(form.username.value.trim(), form.password.value);
+        if (!account) {
+            TestSite.showError("The username or password is wrong. Please try again.");
+            return;
+        }
+        TestSite.welcome(account);
+    });
+})();
+</script>
+</body>
+</html>

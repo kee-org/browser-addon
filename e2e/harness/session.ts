@@ -1,0 +1,519 @@
+import { mkdirSync, readFileSync, rmSync } from "fs";
+import { join } from "path";
+import puppeteer, { Browser, Page, Target } from "puppeteer-core";
+import { findChrome } from "./chrome";
+import { CERT_DIR, PROFILES_DIR, STAGED_EXTENSION_DIR } from "./paths";
+import { waitFor } from "./waitFor";
+import {
+    FEATURE_DTO_V2_R2,
+    KeeVaultMock,
+    VAULT_HOST,
+    VAULT_ORIGIN
+} from "../mock/keeVaultMock";
+import { LOGIN_HOST, LOGIN_ORIGIN, LoginSite } from "../mock/loginSite";
+import type { MockDatabase } from "../mock/vaultModel";
+import type { TlsMaterial } from "../mock/tls";
+
+export interface StartOptions {
+    // Browser UI language, for example "de". Defaults to en-US.
+    lang?: string;
+}
+
+export interface VaultSetup {
+    // Features the mock Kee Vault advertises. Defaults to BASE_FEATURES.
+    features?: string[];
+    // Databases the mock serves. Defaults to defaultVault().
+    databases?: MockDatabase[];
+}
+
+// The part of the popup's Pinia state that the tests read (see src/store/KeeState.ts).
+export interface PopupState {
+    KeePassDatabases: any[];
+    searchResults: any[] | null;
+    currentSearchTerm: string | null;
+    connected: boolean;
+    // True when the page the user submitted has data the popup can offer to save.
+    hasSubmittedData: boolean;
+}
+
+const POPUP_PATH = "/dist/popup/index.html";
+const SETTINGS_PATH = "/dist/settings/index.html";
+
+// The expiredEntriesMode in the stored configuration, read from the extension page's storage. The
+// configuration is split into pages (see ConfigManager.save).
+async function storedExpiredEntriesMode(page: Page): Promise<string | null> {
+    return page.evaluate(async () => {
+        const count = (await chrome.storage.local.get("keeConfigPageCount"))["keeConfigPageCount"] as number;
+        if (!count) return null;
+        let text = "";
+        for (let i = 0; i < count; i++) {
+            text += (await chrome.storage.local.get("keeConfigPage" + i))["keeConfigPage" + i] ?? "";
+        }
+        try {
+            return JSON.parse(text).expiredEntriesMode ?? null;
+        } catch {
+            return null;
+        }
+    });
+}
+const TARGET_TYPES_TO_WATCH = ["page", "service_worker", "worker", "background_page"];
+
+// One browser, the mock Kee Vault and the login site, for the lifetime of one test file.
+// Create it in beforeAll and close it in afterAll. Between tests, use connectVault() (which
+// resets the mock) and endTest() (which closes test tabs and fails on unexpected errors).
+export class E2ESession {
+    readonly mock: KeeVaultMock;
+    readonly login: LoginSite;
+    // Uncaught exceptions in any extension or test page. Failing these is deliberate.
+    readonly errors: string[] = [];
+    // console.error output from the same contexts. Reported on failure, not failing by itself.
+    readonly consoleErrors: string[] = [];
+    extensionId = "";
+
+    private browser: Browser | null = null;
+    private lang = "en-US";
+    private vaultPage: Page | null = null;
+    private profileDir = "";
+
+    private constructor(tls: TlsMaterial) {
+        this.mock = new KeeVaultMock(tls);
+        this.login = new LoginSite(tls);
+    }
+
+    static async start(options: StartOptions = {}): Promise<E2ESession> {
+        const chrome = findChrome();
+        if (!chrome) throw new Error("No Chrome or Chromium found. Set CHROME_PATH.");
+        const session = new E2ESession(loadTls());
+        session.lang = options.lang ?? "en-US";
+        try {
+            await session.mock.start();
+            await session.login.start();
+            await session.launch(chrome.path);
+        } catch (e) {
+            await session.close();
+            throw e;
+        }
+        return session;
+    }
+
+    private async launch(executablePath: string): Promise<void> {
+        const headed = process.env.E2E_HEADED === "1";
+        this.profileDir = join(PROFILES_DIR, `profile-${Date.now()}-${process.pid}`);
+        mkdirSync(this.profileDir, { recursive: true });
+
+        this.browser = await puppeteer.launch({
+            executablePath,
+            // Pipe transport: no DevTools port is opened on the network.
+            pipe: true,
+            headless: !headed,
+            enableExtensions: true,
+            userDataDir: this.profileDir,
+            dumpio: process.env.E2E_DEBUG_BROWSER === "1",
+            args: [
+                // Needed when the sandbox is unavailable (containers, CI). Test-only browser.
+                "--no-sandbox",
+                "--no-first-run",
+                "--no-default-browser-check",
+                `--lang=${this.lang}`,
+                `--host-resolver-rules=MAP ${VAULT_HOST} 127.0.0.1, MAP ${LOGIN_HOST} 127.0.0.1`,
+                "--ignore-certificate-errors",
+                // Background tabs must keep running timers. The extension's polling and the
+                // mock's ping depend on them.
+                "--disable-background-timer-throttling",
+                "--disable-renderer-backgrounding",
+                "--disable-backgrounding-occluded-windows"
+            ]
+        });
+
+        this.browser.on("targetcreated", target => void this.watchTarget(target));
+        for (const target of this.browser.targets()) void this.watchTarget(target);
+
+        this.extensionId = await this.browser.installExtension(STAGED_EXTENSION_DIR);
+        await waitFor(
+            () =>
+                this.browser
+                    .targets()
+                    .find(
+                        t =>
+                            t.type() === "service_worker" &&
+                            t.url().startsWith(`chrome-extension://${this.extensionId}/`)
+                    ),
+            { timeout: 30000, description: "the extension service worker to start" }
+        );
+    }
+
+    // Records uncaught exceptions and console errors for every page and worker in the browser.
+    private async watchTarget(target: Target): Promise<void> {
+        if (!TARGET_TYPES_TO_WATCH.includes(target.type())) return;
+        let cdp;
+        try {
+            cdp = await target.createCDPSession();
+        } catch {
+            return; // target closed before we could attach
+        }
+        const where = () => `[${target.type()} ${target.url()}]`;
+        cdp.on("Runtime.exceptionThrown", (ev: any) => {
+            const details = ev.exceptionDetails ?? {};
+            const message = details.exception?.description ?? details.text ?? "unknown exception";
+            const location = details.url ? ` at ${details.url}:${details.lineNumber}` : "";
+            this.errors.push(`${where()} ${message}${location}`);
+        });
+        cdp.on("Runtime.consoleAPICalled", (ev: any) => {
+            if (ev.type !== "error") return;
+            const text = (ev.args ?? []).map((a: any) => a.value ?? a.description ?? "").join(" ");
+            this.consoleErrors.push(`${where()} ${text}`);
+        });
+        await cdp.send("Runtime.enable").catch(() => undefined);
+    }
+
+    // Loads the vault page at the mock origin. It is brought to the front, which the extension
+    // needs for signal-driven refreshes in headless Chromium.
+    async openVaultPage(): Promise<Page> {
+        if (!this.vaultPage || this.vaultPage.isClosed()) {
+            this.vaultPage = await this.browser.newPage();
+        }
+        await this.vaultPage.goto(`${VAULT_ORIGIN}/`, { waitUntil: "load" });
+        await this.vaultPage.bringToFront();
+        return this.vaultPage;
+    }
+
+    // Resets the mock, applies the setup and loads the vault page. Waits until the extension has
+    // fetched the databases and the popup can see them. Returns the vault page.
+    async connectVault(setup: VaultSetup = {}): Promise<Page> {
+        this.mock.reset();
+        if (setup.features) this.mock.features = [...setup.features];
+        if (setup.databases) this.mock.databases = setup.databases;
+
+        const page = await this.openVaultPage();
+        const listMethod = this.mock.features.includes(FEATURE_DTO_V2_R2)
+            ? "AllDatabasesAndIcons"
+            : "GetAllDatabases";
+        await waitFor(() => this.mock.callsTo(listMethod).length > 0, {
+            description: `the extension to call ${listMethod}`
+        });
+
+        const expected = this.mock.databases.length;
+        const popup = await this.openPopup();
+        try {
+            await waitFor(
+                async () => {
+                    const state = await this.popupState(popup);
+                    // The search panel only shows once the store reports the connection as up.
+                    return state && state.connected && state.KeePassDatabases.length === expected;
+                },
+                { description: `${expected} database(s) in the extension state, connected` }
+            );
+        } finally {
+            await popup.close();
+        }
+        await page.bringToFront();
+        return page;
+    }
+
+    async openLoginPage(path = "/login"): Promise<Page> {
+        const page = await this.browser.newPage();
+        await page.goto(`${LOGIN_ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
+        return page;
+    }
+
+    // Opens any URL in a new tab (used for pages other than the login site, such as the test site).
+    async openUrl(url: string): Promise<Page> {
+        const page = await this.browser.newPage();
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        return page;
+    }
+
+    // Opens the popup in a tab. The popup renders from the same Pinia store the extension keeps in sync.
+    async openPopup(): Promise<Page> {
+        const page = await this.browser.newPage();
+        await page.goto(`chrome-extension://${this.extensionId}${POPUP_PATH}`, {
+            waitUntil: "domcontentloaded"
+        });
+        await waitFor(async () => (await this.popupState(page)) !== null, {
+            description: "the popup to mount"
+        });
+        return page;
+    }
+
+    // Opens the popup in a background tab, so the tab that was active (for example the login page
+    // the user just submitted) stays the foreground tab. The popup gets the state of that tab, as
+    // the real popup does when it opens over it. Call bringToFront() before driving it.
+    async openPopupInBackground(): Promise<Page> {
+        const url = `chrome-extension://${this.extensionId}${POPUP_PATH}`;
+        const cdp = await this.browser.target().createCDPSession();
+        const { targetId } = await cdp.send("Target.createTarget", { url, background: true });
+        const target = await this.browser.waitForTarget(
+            t => (t as unknown as { _targetId: string })._targetId === targetId,
+            { timeout: 15000 }
+        );
+        const page = await target.page();
+        if (!page) throw new Error("The background popup did not give a page");
+        await cdp.detach().catch(() => undefined);
+        await waitFor(async () => (await this.popupState(page)) !== null, {
+            description: "the background popup to mount"
+        });
+        return page;
+    }
+
+    // Opens a background popup, retrying until it has the submitted data. The background stores a
+    // submit asynchronously, and the popup only receives it when it connects, so the test cannot
+    // know in advance when a popup opened now will have it.
+    async openPopupWithSubmittedData(): Promise<Page> {
+        return waitFor(
+            async () => {
+                const popup = await this.openPopupInBackground();
+                if ((await this.popupState(popup))?.hasSubmittedData) return popup;
+                await popup.close().catch(() => undefined);
+                return null;
+            },
+            { description: "the popup to receive the submitted data" }
+        );
+    }
+
+    // The extension's service worker, or null when it is not running.
+    private serviceWorkerTarget(): Target | null {
+        return (
+            this.browser
+                ?.targets()
+                .find(t => t.type() === "service_worker" && t.url().startsWith(`chrome-extension://${this.extensionId}/`)) ?? null
+        );
+    }
+
+    // Evaluates an expression in the extension's service worker, as if the user had just done
+    // something (a user gesture), and returns its JSON value. See e2e/harness/menuHooks.ts.
+    async serviceWorkerEval<T = unknown>(expression: string): Promise<T> {
+        const target = await waitFor(() => this.serviceWorkerTarget(), { description: "the service worker" });
+        const cdp = await target.createCDPSession();
+        try {
+            const reply: any = await cdp.send("Runtime.evaluate", {
+                expression,
+                awaitPromise: true,
+                returnByValue: true,
+                userGesture: true
+            });
+            if (reply.exceptionDetails) {
+                throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+            }
+            return reply.result.value as T;
+        } finally {
+            await cdp.detach().catch(() => undefined);
+        }
+    }
+
+    // Calls Kee's real chrome.contextMenus.onClicked listener, as the browser does when the user
+    // chooses a menu item. `info` is what the browser reports; `tabId` the tab of the click.
+    async clickContextMenuItem(info: { menuItemId: string; editable?: boolean; frameId?: number }, tabId: number): Promise<void> {
+        const listeners = await waitFor(
+            async () => ((await this.serviceWorkerEval<number>("globalThis.__e2eHooks?.clicked.length ?? 0")) > 0 ? true : null),
+            { description: "Kee to register its context menu listener" }
+        );
+        void listeners;
+        await this.serviceWorkerEval(
+            `(() => { for (const l of __e2eHooks.clicked) l(${JSON.stringify(info)}, { id: ${tabId} }); return true; })()`
+        );
+    }
+
+    // What chrome.action.openPopup did since the service worker started ("called", "resolved",
+    // "rejected: ..."), and the notifications Kee raised.
+    async openPopupOutcome(): Promise<{ openPopup: string[]; notifications: string[] }> {
+        return this.serviceWorkerEval("({ openPopup: __e2eHooks.openPopup, notifications: __e2eHooks.notifications })");
+    }
+
+    // The id that Chromium gave the tab showing this page.
+    async tabIdOf(page: Page): Promise<number> {
+        const url = page.url();
+        return this.serviceWorkerEval<number>(
+            `chrome.tabs.query({}).then(tabs => tabs.find(t => t.url === ${JSON.stringify(url)})?.id ?? -1)`
+        );
+    }
+
+    // Runs an expression in the popup that chrome.action.openPopup() opened (its target is not
+    // exposed as a Puppeteer Page), after waiting for it to exist.
+    async evalInActionPopup<T = unknown>(expression: string): Promise<T> {
+        const target = await waitFor(
+            () => this.browser.targets().find(t => t.url() === `chrome-extension://${this.extensionId}${POPUP_PATH}`),
+            { description: "the action popup to open" }
+        );
+        const cdp = await target.createCDPSession();
+        try {
+            const reply: any = await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+            if (reply.exceptionDetails) {
+                throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+            }
+            return reply.result.value as T;
+        } finally {
+            await cdp.detach().catch(() => undefined);
+        }
+    }
+
+    // The URLs of every open browser target (pages, workers, popups).
+    browserTargetUrls(): string[] {
+        return this.browser.targets().map(t => t.url());
+    }
+
+    // Closes the popup that openPopup() opened, if there is one.
+    async closeActionPopups(): Promise<void> {
+        for (const t of this.browser.targets()) {
+            if (t.url() === `chrome-extension://${this.extensionId}${POPUP_PATH}`) {
+                const cdp = await t.createCDPSession().catch(() => null);
+                await cdp?.send("Page.close").catch(() => undefined);
+            }
+        }
+    }
+
+    // Reads the popup's Pinia state (the `kee` store). Returns null until the popup has mounted.
+    async popupState(page: Page): Promise<PopupState | null> {
+        return page.evaluate(() => {
+            const container = document.querySelector("#main") as any;
+            const pinia = container?.__vue_app__?.config.globalProperties.$pinia;
+            const state = pinia?.state.value?.kee;
+            if (!state) return null;
+            return JSON.parse(
+                JSON.stringify({
+                    KeePassDatabases: state.KeePassDatabases ?? [],
+                    searchResults: state.searchResults ?? null,
+                    currentSearchTerm: state.currentSearchTerm ?? null,
+                    connected: !!state.connected,
+                    hasSubmittedData: (state.saveState?.submittedData?.fields?.length ?? 0) > 0
+                })
+            );
+        });
+    }
+
+    // Types a search term into an open popup and waits for the results to reach the store.
+    // `until` decides when the results are the ones for this term (the store can briefly hold the
+    // previous term's results). By default it waits for a result whose title contains the term.
+    async search(
+        popup: Page,
+        term: string,
+        until: (state: PopupState) => boolean = state =>
+            (state.searchResults ?? []).some(r => String(r.title).toLowerCase().includes(term.toLowerCase()))
+    ): Promise<PopupState> {
+        // Replace whatever is in the box, so that successive searches in one popup are independent.
+        // The popup animates its app bar in when it opens, so the box can be briefly unclickable.
+        await waitFor(
+            () => popup.click("#searchBox").then(() => true),
+            { description: "the search box to be clickable" }
+        );
+        await popup.keyboard.down("Control");
+        await popup.keyboard.press("KeyA");
+        await popup.keyboard.up("Control");
+        await popup.keyboard.press("Backspace");
+        await popup.keyboard.type(term);
+        return waitFor(
+            async () => {
+                const state = await this.popupState(popup);
+                return state && state.currentSearchTerm === term && until(state) ? state : null;
+            },
+            { description: `search results for "${term}"` }
+        );
+    }
+
+    // Sends a KPRPCListener signal (for example 4, "database opened") to the vault page, which
+    // makes the extension refresh its databases. The vault page must be connected first.
+    async signal(code: number): Promise<void> {
+        if (!this.vaultPage || this.vaultPage.isClosed()) {
+            throw new Error("No vault page is open. Call connectVault() first.");
+        }
+        await waitFor(() => this.mock.sseClientCount > 0, {
+            description: "the vault page to subscribe to signals"
+        });
+        await this.vaultPage.bringToFront();
+        this.mock.signal(code);
+    }
+
+    // Sets the expired-entries mode through the settings page, as a user does, and waits until the
+    // stored configuration has it. The background and the popups reload their configuration from
+    // storage when it changes. Call it before the page or popup whose behaviour it changes is opened.
+    async setExpiredEntriesMode(mode: "remind" | "hide"): Promise<void> {
+        const page = await this.browser.newPage();
+        try {
+            await page.goto(`chrome-extension://${this.extensionId}${SETTINGS_PATH}`, {
+                waitUntil: "domcontentloaded"
+            });
+            await page.waitForSelector("#pref_expiredEntriesMode_desc", { timeout: 15000 });
+            await page.select("#pref_expiredEntriesMode_desc", mode);
+            await waitFor(async () => (await storedExpiredEntriesMode(page)) === mode, {
+                description: `the stored expired-entries mode to be "${mode}"`
+            });
+        } finally {
+            await page.close().catch(() => undefined);
+        }
+    }
+
+    // Closes every tab except the vault page. Call after each test.
+    async closeTestPages(): Promise<void> {
+        for (const page of await this.browser.pages()) {
+            if (page === this.vaultPage) continue;
+            await page.close().catch(() => undefined);
+        }
+    }
+
+    // Closes test tabs and throws if the extension or the mock reported anything unexpected.
+    // Use it in afterEach so that every test is checked.
+    async endTest(): Promise<void> {
+        await this.closeTestPages();
+        const problems: string[] = [];
+        if (this.errors.length) problems.push(`Uncaught exceptions:\n  ${this.errors.join("\n  ")}`);
+        if (this.mock.unexpected.length) {
+            problems.push(
+                `Unexpected JSON-RPC calls:\n  ${this.mock.unexpected
+                    .map(u => `${u.method}: ${u.reason}`)
+                    .join("\n  ")}`
+            );
+        }
+        if (this.mock.protocolEvents.length) {
+            problems.push(
+                `Protocol errors reported by the page:\n  ${this.mock.protocolEvents
+                    .map(e => JSON.stringify(e.body))
+                    .join("\n  ")}`
+            );
+        }
+        this.errors.length = 0;
+        if (problems.length === 0) return;
+        const context = this.consoleErrors.slice(-20);
+        this.consoleErrors.length = 0;
+        throw new Error(
+            [
+                ...problems,
+                context.length ? `Recent console errors (not failing by themselves):\n  ${context.join("\n  ")}` : ""
+            ]
+                .filter(Boolean)
+                .join("\n")
+        );
+    }
+
+    async close(): Promise<void> {
+        const browser = this.browser;
+        this.browser = null;
+        if (browser) {
+            await withTimeout(browser.close(), 15000).catch(() => undefined);
+        }
+        await this.login.stop().catch(() => undefined);
+        await this.mock.stop().catch(() => undefined);
+        if (this.profileDir) rmSync(this.profileDir, { recursive: true, force: true });
+    }
+}
+
+function loadTls(): TlsMaterial {
+    return {
+        key: readFileSync(join(CERT_DIR, "key.pem"), "utf8"),
+        cert: readFileSync(join(CERT_DIR, "cert.pem"), "utf8")
+    };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+        promise.then(
+            v => {
+                clearTimeout(timer);
+                resolve(v);
+            },
+            e => {
+                clearTimeout(timer);
+                reject(e);
+            }
+        );
+    });
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Personal login",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDE=", "valuePath": "UserName", "resolvedValue": "alice", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDE=", "valuePath": "Password", "resolvedValue": "personal-pass", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktcGVyc29uYWwtMDAx",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC1wZXJzb25hbA==", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC1wZXJzb25hbA==", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Work login",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDI=", "valuePath": "UserName", "resolvedValue": "bob", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDI=", "valuePath": "Password", "resolvedValue": "work-pass", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktd29yay0wMDE=",
+    "parent": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC13b3Jr", "icon": { "index": "49" }, "path": "Work" },
+    "icon": { "index": "0" },
+    "db": { "name": "Work", "fileName": "work.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC13b3Jr", "icon": { "index": "49" }, "path": "Work" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  }
+]

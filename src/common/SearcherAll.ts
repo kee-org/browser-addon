@@ -5,6 +5,7 @@ import { EntrySummary } from "./model/EntrySummary";
 import { resolveConfig, tokenise, calculateMatchScore } from "./SearchUtils";
 import { Group } from "./model/Group";
 import { KeeURL } from "./KeeURL";
+import { isHiddenByExpiry } from "./expiry";
 
 export class SearcherAll {
     constructor(private state: KeeState, config: Partial<SearchConfig>) {
@@ -197,6 +198,8 @@ export class SearcherAll {
         let totalResultCount = currentResultCount;
         for (const leaf of branch.entrySummaries) {
             const item = leaf;
+            // Expired entries are left out in "hide" mode, as they are for matching.
+            if (isHiddenByExpiry(item, this.searchConfig.expiredEntriesMode, Date.now())) continue;
 
             // We might already know this is a match if the item is contained within
             // a matching group but we check again because we probably want to update

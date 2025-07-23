@@ -1,9 +1,9 @@
 import { defineStore, _GettersTree } from "pinia";
 
-import { KeeState, defaults } from "./KeeState";
+import { KeeState, createDefaultState } from "./KeeState";
 import { SaveState } from "../common/SaveState";
 import { SessionType } from "../common/SessionType";
-import { Field } from "../common/model/Field";
+import { DEFAULT_PASSWORD_FIELD_NAME, DEFAULT_USERNAME_FIELD_NAME, Field } from "../common/model/Field";
 import { Mutation } from "./Mutation";
 import * as types from "./mutation-types";
 import { SaveEntryResult } from "~/common/SaveEntryResult";
@@ -12,6 +12,7 @@ import { Database } from "~/common/model/Database";
 import { Entry } from "~/common/model/Entry";
 import { EntrySummary } from "~/common/model/EntrySummary";
 import { PasswordProfile } from "~/common/model/PasswordProfile";
+import type { GeneratorSiteRules } from "~/common/passwordRulesProfile";
 import { SubmittedData } from "~/common/SubmittedData";
 
 /**
@@ -27,7 +28,7 @@ import { SubmittedData } from "~/common/SubmittedData";
 // }
 
 const useStore = defineStore("kee", {
-    state: (): KeeState => (defaults),
+    state: (): KeeState => createDefaultState(),
     getters: {
         showGeneratePasswordLink: (state: KeeState) => state.connected,
         showMatchedLogins: (state: KeeState) => !!state.loginsFound,
@@ -130,6 +131,8 @@ const useStore = defineStore("kee", {
                 this.updateNotifications(mutation.payload, false);
             } else if (mutation.type === types.updatePasswordProfiles) {
                 this.updatePasswordProfiles(mutation.payload, false);
+            } else if (mutation.type === types.updateSiteRules) {
+                this.updateSiteRules(mutation.payload, false);
             } else if (mutation.type === types.updateSaveEntryResult) {
                 this.updateSaveEntryResult(mutation.payload, false);
             } else if (mutation.type === types.updateSaveState) {
@@ -186,6 +189,10 @@ const useStore = defineStore("kee", {
             this.generatedPassword = payload;
             if (distribute) this.distributeAction?.(new Mutation(types.updateGeneratedPassword, payload));
         },
+        updateSiteRules(payload: GeneratorSiteRules | null, distribute: boolean = true) {
+            this.siteRules = payload;
+            if (distribute) this.distributeAction?.(new Mutation(types.updateSiteRules, payload));
+        },
         updateSubmittedData(payload: SubmittedData, distribute: boolean = true) {
             if (!this.saveState) {
                 this.saveState = new SaveState();
@@ -203,7 +210,7 @@ const useStore = defineStore("kee", {
         },
         updateSearchResultWithFullDetails(payload: Entry, distribute: boolean = true) {
             const id = payload.uuid;
-            for (const s of this.searchResults) {
+            for (const s of this.searchResults ?? []) {
                 if (s.uuid === id) {
                     s.fullDetails = payload;
                     break;
@@ -241,7 +248,7 @@ const useStore = defineStore("kee", {
                     this.saveState.newEntry.fields.splice(
                         originalFieldIndex,
                         0,
-                        new Field({ ...newUsername, name: "KeePass username" })
+                        new Field({ ...newUsername, name: DEFAULT_USERNAME_FIELD_NAME })
                     );
                 }
             } else if (originalFieldIndex === firstPasswordFieldIndex) {
@@ -253,7 +260,7 @@ const useStore = defineStore("kee", {
                     this.saveState.newEntry.fields.splice(
                         originalFieldIndex,
                         0,
-                        new Field({ ...newPassword, name: "KeePass password" })
+                        new Field({ ...newPassword, name: DEFAULT_PASSWORD_FIELD_NAME })
                     );
                 }
             }

@@ -1,8 +1,8 @@
 import type { ResultWrapper } from "./kprpcClient";
 import { KeeLog } from "../common/Logger";
+import { FeatureFlags } from "../common/FeatureFlags";
 import { VaultProtocol } from "../common/VaultProtocol";
 import type { VaultMessage } from "../common/VaultMessage";
-import { configSyncManager } from "./ConfigSyncManager";
 
 /*
 EventSession.js manages the low-level transport connection between this
@@ -44,6 +44,10 @@ export class EventSessionManager {
 
     public features() {
         return this.latestSession ? this._features : [];
+    }
+
+    public isDtoV2Mode() {
+        return FeatureFlags.serverSupportsDtoV2(this.features());
     }
 
     public registerCallback(
@@ -93,14 +97,13 @@ export class EventSessionManager {
         }
 
         this.latestSession = new EventSession(sessionId, messageToWebPage);
+        this._features = features;
 
         // One possible outcome of invoking this callback is that
         // the session we just created is destroyed
         this.onOpen(features);
 
         if (this.isActive()) {
-            this._features = features;
-
             clearTimeout(this.eventActivityTimer);
             this.eventActivityTimer = self.setTimeout(() => {
                 this.closeSession();
@@ -201,7 +204,6 @@ export class EventSessionManager {
         this.latestSession = null;
         this._features = [];
         this.callbacks = {};
-        configSyncManager.reset();
         this.onClose();
     }
 }
