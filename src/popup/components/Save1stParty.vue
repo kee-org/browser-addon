@@ -1,5 +1,27 @@
 <template>
     <div>
+        <v-alert
+v-if="showUpdateOffer" border="top" border-color="primary" type="info" :icon="false" elevation="2"
+            class="mb-3" role="alert">
+            <p class="font-weight-medium">{{ $i18n("update_existing_offer_title", updateTarget.label) }}</p>
+            <div class="d-flex ga-2 mt-2 flex-wrap">
+                <v-btn color="primary" size="small" :loading="updatingTarget" :disabled="updatingTarget"
+                    @click="reviewAndUpdate">
+                    {{ $i18n("update_existing_offer_review") }}
+                </v-btn>
+                <v-btn size="small" variant="text" :disabled="updatingTarget" @click="saveAsNew">
+                    {{ $i18n("update_existing_offer_save_as_new") }}
+                </v-btn>
+            </div>
+            <p v-if="updateTargetUnavailable" class="mt-2">{{ $i18n("update_existing_offer_unavailable") }}</p>
+        </v-alert>
+        <v-alert
+v-if="crossSiteParts" border="top" border-color="warning" type="warning" :icon="false" elevation="2"
+            class="mb-3" role="alert">
+            <p class="font-weight-medium">
+                {{ crossSiteParts.before }}<strong>{{ crossSiteParts.host }}</strong>{{ crossSiteParts.after }}
+            </p>
+        </v-alert>
         <v-slide-y-transition>
             <v-container class="my-3 pa-0" style="padding: 0px;">
                 <v-row>
@@ -17,6 +39,15 @@
                     </v-col>
                 </v-row>
 
+                <v-row v-if="showExpirySelect">
+                    <v-col>
+                        <v-select
+:label="$i18n('expiry_label')" :model-value="expiryChoice" :items="expiryItems" item-title="title"
+                            item-value="value" variant="filled" density="comfortable" hide-details="auto"
+                            :hint="expiryHint" persistent-hint @update:model-value="setExpiryChoice" />
+                    </v-col>
+                </v-row>
+
                 <FieldEditor
 v-for="f of saveState.newEntry.fields" :key="f.uuid" :field="f"
                     @field-value-changed="fieldValueChanged" @field-deleted="fieldDeleted" />
@@ -25,14 +56,14 @@ v-for="f of saveState.newEntry.fields" :key="f.uuid" :field="f"
         <v-alert
 v-if="showURLMismatchWarning" border="top" border-color="primary" type="warning" :icon="false"
             elevation="1" class="my-3">
-            <v-row dense>
+            <v-row density="compact">
                 <v-col>
                     <p>{{ $i18n("url_mismatch_1") }}</p>
                     <p>{{ $i18n("url_mismatch_2") }}</p>
                     <p>{{ $i18n("url_mismatch_3") }}</p>
                 </v-col>
             </v-row>
-            <v-row dense>
+            <v-row density="compact">
                 <v-col class="my-0 py-0">
                     <div>
                         <v-checkbox
@@ -64,12 +95,12 @@ v-if="editingExisting" :disabled="showURLMismatchWarning && !differentSiteConfir
         <v-alert
 v-if="editingExisting" border="top" border-color="primary" type="info" :icon="false" elevation="1"
             class="my-4">
-            <v-row align="center">
+            <v-row class="align-center">
                 <v-col class="grow">
                     {{ $i18n("make_additional_changes_using_full_editor") }}
                 </v-col>
             </v-row>
-            <v-row align="center">
+            <v-row class="align-center">
                 <v-col class="grow">
                     <v-btn size="small" @click="openFullEntryEditor">
                         {{ $i18n("open_full_editor") }}
@@ -98,12 +129,23 @@ import { SearcherAll } from "../../common/SearcherAll";
 import useStore from "../../store";
 import { mapState } from "pinia";
 import { KeeLog } from "~/common/Logger";
+import { sameSite, siteLabel } from "../../common/sameSite";
+import type { UpdateTarget } from "../../common/SubmittedData";
+import { fetchEntryDetails, saveStateForExistingEntry, updateOfferVisible } from "../updateTarget";
+import { FeatureFlags } from "../../common/FeatureFlags";
+import {
+    EXPIRY_PRESETS,
+    type ExpiryChoice,
+    choiceForExpiryChange,
+    expiryChangeForChoice
+} from "../../common/expiry";
+import { localExpiryDate } from "../../common/expiryDisplay";
 
 export default {
     components: {
         FieldEditor
     },
-    emits: ["cancel-clicked", "save-where-clicked"],
+    emits: ["cancel-clicked", "save-where-clicked", "save-as-new-clicked"],
     setup() {
         const { updateSaveState, removeFieldFromActiveEntry } = useStore();
         return { updateSaveState, removeFieldFromActiveEntry };
@@ -118,7 +160,12 @@ export default {
         preferredGroupUuid: null,
         preferredDb: null,
         primaryFound: false,
-        titleFocussed: true
+        titleFocussed: true,
+        // undefined until the active tab has been looked up, so no banner flashes on open
+        currentTabUrl: undefined as string | null | undefined,
+        // C8: the update offer while the existing entry is being fetched, and after a failed fetch
+        updatingTarget: false,
+        updateTargetUnavailable: false
     }),
     computed: {
         ...mapState(useStore, ["saveState", "KeePassDatabases", "ActiveKeePassDatabaseIndex"]),
@@ -135,6 +182,27 @@ export default {
         showURLMismatchWarning: function () {
             return this.saveState.showURLMismatchWarning;
         },
+        updateTarget: function (): UpdateTarget | undefined {
+            return this.saveState.submittedData?.updateTarget;
+        },
+        showUpdateOffer: function () {
+            return updateOfferVisible(this.saveState, !!this.editingExisting);
+        },
+        // Host the offered credentials were submitted on, when that is a different site from the
+        // tab the popup is open on. Null when there is nothing to warn about.
+        crossSiteHost: function () {
+            if (this.currentTabUrl === undefined) return null;
+            const submittedUrl = this.saveState.submittedData?.url;
+            if (!submittedUrl || sameSite(submittedUrl, this.currentTabUrl)) return null;
+            return siteLabel(submittedUrl);
+        },
+        crossSiteParts: function () {
+            if (!this.crossSiteHost) return null;
+            // Split the translated sentence around a marker so only the host is emphasised.
+            const marker = "\u0001";
+            const [before, after = ""] = this.$i18n("credentials_from_other_site", marker).split(marker);
+            return { before, after, host: this.crossSiteHost };
+        },
         entryDomain: function () {
             const urlStr = (this.saveState as SaveState).newEntry.URLs[0];
             if (!urlStr || urlStr.length < 4) return "<unknown>";
@@ -143,6 +211,46 @@ export default {
                 return "<error>";
             }
             return kurl.domainWithPort || kurl.url.host;
+        },
+        // The database the entry will be written to: the one it is in, or the one a new entry is
+        // expected to go to (the remembered group, else the active database).
+        expiryTargetDb: function () {
+            const fileName = this.editingExisting
+                ? (this.saveState as SaveState).newEntry.database.fileName
+                : (this.preferredDb?.fileName ?? this.KeePassDatabases?.[this.ActiveKeePassDatabaseIndex]?.fileName);
+            return (this.KeePassDatabases as Database[]).find(db => db.fileName === fileName);
+        },
+        // The expiry select is shown only when that database's session can write expiry.
+        showExpirySelect: function () {
+            const db = this.expiryTargetDb;
+            return !!db && FeatureFlags.serverSupportsEntryExpiryWrite(db.sessionFeatures ?? []);
+        },
+        // The change the user chose. A new entry defaults to "never", and an existing one to "keep".
+        expiryChoice: function (): ExpiryChoice {
+            const change = (this.saveState as SaveState).newEntry.expiryChange;
+            if (!change && !this.editingExisting) return "never";
+            return choiceForExpiryChange(change);
+        },
+        expiryItems: function () {
+            const items: { title: string; value: ExpiryChoice }[] = [];
+            if (this.editingExisting) items.push({ title: this.$i18n("expiry_keep"), value: "keep" });
+            items.push({ title: this.$i18n("expiry_never"), value: "never" });
+            for (const preset of EXPIRY_PRESETS) {
+                items.push({ title: this.$i18n("expiry_preset_" + preset), value: preset });
+            }
+            return items;
+        },
+        // Under a preset, the date it gives. Under "keep", the date the entry expires now, if it does.
+        expiryHint: function () {
+            const entry = (this.saveState as SaveState).newEntry;
+            const change = entry.expiryChange;
+            if (change?.kind === "iso") {
+                return this.$i18n("expiry_hint", localExpiryDate(change.iso));
+            }
+            if (this.expiryChoice === "keep" && entry.expiryTime) {
+                return this.$i18n("expiry_current", localExpiryDate(entry.expiryTime));
+            }
+            return "";
         },
         displayWhereReason: function () {
             if (this.loading || !this.preferToSkipWhere) return null;
@@ -154,6 +262,13 @@ export default {
         }
     },
     async mounted() {
+        try {
+            const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+            this.currentTabUrl = tab?.url ?? null;
+        } catch (e) {
+            KeeLog.warn("Could not read the current tab URL: " + e);
+            this.currentTabUrl = null;
+        }
         this.preferToSkipWhere = configManager.current.rememberMRUGroup;
         const dbs = this.KeePassDatabases as Database[];
         const { preferredGroupUuid, preferredDb, primaryFound } = this.getPreferredGroup(
@@ -176,6 +291,26 @@ export default {
     methods: {
         cancel: function () {
             this.$emit("cancel-clicked");
+        },
+        // Opens the entry that the submitted password would update, in the edit view with the new
+        // password filled in (the same state as the entry's edit button).
+        reviewAndUpdate: async function () {
+            const target = this.updateTarget as UpdateTarget;
+            if (!target) return;
+            this.updatingTarget = true;
+            this.updateTargetUnavailable = false;
+            const entry = await fetchEntryDetails(target, msg => Port.postMessage(msg));
+            this.updatingTarget = false;
+            if (!entry) {
+                this.updateTargetUnavailable = true;
+                return;
+            }
+            const ss = JSON.parse(JSON.stringify(this.saveState));
+            this.updateSaveState(await saveStateForExistingEntry(ss, entry));
+        },
+        // Leaves the offer and continues with the normal new-entry flow (handled by App.vue).
+        saveAsNew: function () {
+            this.$emit("save-as-new-clicked");
         },
         nextClicked: function () {
             this.$emit("save-where-clicked", this.displayWhereReason, this.preferredGroupUuid);
@@ -204,6 +339,16 @@ export default {
                 }
             } as AddonMessage);
             window.close();
+        },
+        // Records the expiry choice on the entry; the background writes it on save (see jsonrpcClient).
+        setExpiryChoice: function (choice: ExpiryChoice) {
+            if (!choice) return;
+            const updatedSaveState = Object.assign({}, JSON.parse(JSON.stringify(this.saveState))) as SaveState;
+            updatedSaveState.newEntry = new Entry({
+                ...updatedSaveState.newEntry,
+                expiryChange: expiryChangeForChoice(choice, Date.now())
+            });
+            this.updateSaveState(updatedSaveState);
         },
         setTitle: function (value) {
             const updatedSaveState = Object.assign({}, JSON.parse(JSON.stringify(this.saveState))) as SaveState;

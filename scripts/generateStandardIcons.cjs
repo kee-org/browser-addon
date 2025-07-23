@@ -1,0 +1,97 @@
+/*
+Generates src/background/StandardIconData.ts: the 69 standard KeePass icons (index 0-68) as 64x64
+PNGs, so Kee can show them sharply on high-DPI screens without waiting for the server's 16x16 ones.
+
+The icon for each index is the one Kee Vault 2 shows (keevault2 lib/predefined_icons.dart, which
+uses font_awesome_flutter 11 / Font Awesome 7), so an entry looks the same in the add-on as in the
+vault. Kee Vault 1 maps each index to the same glyphs under their Font Awesome 5 names, but draws
+them all solid. Font Awesome Free icons are CC BY 4.0 (https://fontawesome.com/license/free).
+
+This is a one-off tool, not part of the build, and its dependencies are deliberately not in
+package.json. To regenerate, install them somewhere outside the repo:
+    mkdir /some/dir && cd /some/dir && npm init -y && npm i @iconify-json/fa7-solid @iconify-json/fa7-regular @iconify-json/fa7-brands @resvg/resvg-js
+then run (from the repo root):
+    ICON_GEN_MODULES=/some/dir/node_modules node scripts/generateStandardIcons.cjs
+*/
+const fs = require("fs");
+const path = require("path");
+
+const modules = process.env.ICON_GEN_MODULES;
+if (!modules) throw new Error("Set ICON_GEN_MODULES to the node_modules directory holding the generator dependencies");
+const load = name => require(path.join(modules, name));
+const { Resvg } = load("@resvg/resvg-js");
+const sets = {
+    solid: load("@iconify-json/fa7-solid/icons.json"),
+    regular: load("@iconify-json/fa7-regular/icons.json"),
+    brands: load("@iconify-json/fa7-brands/icons.json")
+};
+
+const SIZE = 64;
+// A mid-tone that stays legible on both the light and dark Kee themes.
+const COLOUR = "#607d8b";
+
+// Index in KeePass's standard icon list -> [Font Awesome 7 name, style]. Kee Vault 2's
+// PredefinedIcons list, in order. The style is the font each FontAwesomeIcons constant uses in
+// font_awesome_flutter 11, where a plain name is the regular (outline) style when Font Awesome
+// Free has one and solid otherwise.
+const icons = [
+    ["key", "solid"], ["globe", "solid"], ["triangle-exclamation", "solid"], ["server", "solid"],
+    ["thumbtack", "solid"], ["comment", "regular"], ["puzzle-piece", "solid"], ["pen-to-square", "regular"],
+    ["cloud", "regular"], ["address-card", "regular"], ["paperclip", "solid"], ["camera", "regular"],
+    ["wifi", "solid"], ["link", "solid"], ["plug", "solid"], ["barcode", "solid"],
+    ["certificate", "solid"], ["compact-disc", "solid"], ["desktop", "solid"], ["envelope-open", "regular"],
+    ["gear", "solid"], ["clipboard", "regular"], ["paper-plane", "regular"], ["tv", "solid"],
+    ["battery-three-quarters", "solid"], ["inbox", "solid"], ["floppy-disk", "regular"], ["hard-drive", "regular"],
+    ["circle-dot", "regular"], ["expeditedssl", "brands"], ["terminal", "solid"], ["print", "solid"],
+    ["signs-post", "solid"], ["flag-checkered", "solid"], ["wrench", "solid"], ["laptop", "solid"],
+    ["file-zipper", "regular"], ["credit-card", "regular"], ["windows", "brands"], ["clock", "regular"],
+    ["magnifying-glass", "solid"], ["flask", "solid"], ["gamepad", "solid"], ["trash", "solid"],
+    ["note-sticky", "regular"], ["xmark", "solid"], ["circle-question", "regular"], ["cube", "solid"],
+    ["folder", "regular"], ["folder-open", "regular"], ["database", "solid"], ["unlock-keyhole", "solid"],
+    ["lock", "solid"], ["check", "solid"], ["pencil", "solid"], ["image", "regular"],
+    ["book-open", "solid"], ["rectangle-list", "regular"], ["user-lock", "solid"], ["utensils", "solid"],
+    ["house", "regular"], ["star", "regular"], ["linux", "brands"], ["feather", "solid"],
+    ["apple", "brands"], ["wikipedia-w", "brands"], ["dollar-sign", "solid"], ["handshake", "regular"],
+    ["mobile-screen", "solid"]
+];
+if (icons.length !== 69) throw new Error(`Expected 69 icons, got ${icons.length}`);
+
+function svgFor(style, name) {
+    const set = sets[style];
+    const resolved = set.icons[name] ? name : set.aliases?.[name]?.parent;
+    const icon = resolved && set.icons[resolved];
+    if (!icon) throw new Error(`No ${style} icon called ${name}`);
+    const w = icon.width ?? set.width;
+    const h = icon.height ?? set.height;
+    // Centre the glyph in a square canvas with a small margin, preserving its aspect ratio.
+    const side = Math.max(w, h) * 1.1;
+    const x = (side - w) / 2;
+    const y = (side - h) / 2;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-x} ${-y} ${side} ${side}" width="${SIZE}" height="${SIZE}"><g color="${COLOUR}" fill="${COLOUR}">${icon.body}</g></svg>`;
+}
+
+const out = icons.map(([name, style], index) => {
+    const png = new Resvg(svgFor(style, name), { fitTo: { mode: "width", value: SIZE } }).render().asPng();
+    return { index, name, style, base64: png.toString("base64") };
+});
+
+const versions = Object.keys(sets).map(s => `${s} ${load(`@iconify-json/fa7-${s}/info.json`).version}`).join(", ");
+const lines = [
+    "/* eslint-disable @stylistic/max-len */",
+    "// GENERATED by scripts/generateStandardIcons.cjs. Do not edit by hand.",
+    "//",
+    "// The standard KeePass icons (index 0-68) as 64x64 base64 PNGs. Glyphs and styles match Kee Vault 2:",
+    `// Font Awesome Free 7 (${versions}; CC BY 4.0, https://fontawesome.com/license/free),`,
+    "// drawn in one neutral colour that works in the light and dark themes.",
+    "",
+    "export const STANDARD_ICON_SIZE = " + SIZE + ";",
+    "",
+    "export const STANDARD_ICONS_BASE64: readonly string[] = ["
+];
+out.forEach((o, i) => {
+    lines.push(`    // ${o.index} ${o.name}${o.style === "solid" ? "" : ` (${o.style})`}`);
+    lines.push(`    "${o.base64}"${i < out.length - 1 ? "," : ""}`);
+});
+lines.push("];", "");
+fs.writeFileSync(path.join(__dirname, "../src/background/StandardIconData.ts"), lines.join("\n"));
+console.log(`Wrote ${out.length} icons, ${(out.reduce((n, o) => n + o.base64.length, 0) / 1024).toFixed(0)} KB base64`);

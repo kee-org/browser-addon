@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in (shadow DOM) | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Sign in (web component)</h1>
+<p>The sign-in form lives inside an open shadow root of a custom element.</p>
+<shadow-login-form id="host"></shadow-login-form>
+<p id="nested-note" hidden>Nested variant: the form is inside a second open shadow root.</p>
+</main>
+<script>
+// The nested variant (?variant=nested) puts <shadow-login-form> inside a <shadow-outer-form> shadow root.
+var FORM = '<form id="shadow-form" novalidate>' +
+    '<label>Username or e-mail <input id="username" name="username" type="text" autocomplete="username"></label>' +
+    '<label>Password <input id="password" name="password" type="password" autocomplete="current-password"></label>' +
+    '<p id="error" class="error" role="alert" hidden></p>' +
+    '<button type="submit" id="sign-in">Sign in</button></form>';
+
+function wire(root) {
+    root.getElementById("shadow-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var form = event.currentTarget;
+        var account = TestSite.checkLogin(form.username.value.trim(), form.password.value);
+        if (!account) {
+            var error = root.getElementById("error");
+            error.textContent = "The username or password is wrong. Please try again.";
+            error.hidden = false;
+            return;
+        }
+        TestSite.welcome(account);
+    });
+}
+
+class ShadowLoginForm extends HTMLElement {
+    connectedCallback() {
+        if (this.shadowRoot) return;
+        var root = this.attachShadow({ mode: "open" });
+        root.innerHTML = FORM;
+        wire(root);
+    }
+}
+
+class ShadowOuterForm extends HTMLElement {
+    connectedCallback() {
+        if (this.shadowRoot) return;
+        var root = this.attachShadow({ mode: "open" });
+        root.innerHTML = "<shadow-login-form></shadow-login-form>";
+    }
+}
+
+customElements.define("shadow-login-form", ShadowLoginForm);
+customElements.define("shadow-outer-form", ShadowOuterForm);
+
+if (new URLSearchParams(window.location.search).get("variant") === "nested") {
+    var host = document.getElementById("host");
+    var outer = document.createElement("shadow-outer-form");
+    host.replaceWith(outer);
+    document.getElementById("nested-note").hidden = false;
+}
+</script>
+</body>
+</html>

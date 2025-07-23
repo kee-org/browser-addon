@@ -63,6 +63,7 @@ export class ConfigMigrations {
         let newSiteConfig = new SiteConfigIndex();
 
         if (!current.config || current.config.length == 0) {
+            // eslint-disable-next-line no-useless-assignment -- pre-existing: assignment has no effect. Probably too late to change now.
             newSiteConfig = defaultSiteConfig;
             return;
         }

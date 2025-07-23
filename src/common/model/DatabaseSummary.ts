@@ -1,5 +1,5 @@
-import { DatabaseSummaryDto } from "./KPRPCDTOs";
-import { Icon } from "./Icon";
+import { DatabaseSummaryDto, DatabaseSummaryDto2 } from "./KPRPCDTOs";
+import { Icon, IconResolver } from "./Icon";
 import { GroupSummary } from "./GroupSummary";
 import { Database } from "./Database";
 
@@ -24,6 +24,16 @@ export class DatabaseSummary {
             fileName: dto.fileName,
             icon: { version: 1, iconImageData: dto.iconImageData },
             root: GroupSummary.fromKPRPCGroupSummaryDTO(dto.root),
+            active: dto.active
+        });
+    }
+
+    public static fromKPRPCDatabaseSummaryDTO2(dto: DatabaseSummaryDto2, resolver?: IconResolver) {
+        return new DatabaseSummary({
+            name: dto.name,
+            fileName: dto.fileName,
+            icon: Icon.fromDatabaseDto2(dto.icon, resolver),
+            root: GroupSummary.fromKPRPCLightGroupDTO(dto.root, resolver),
             active: dto.active
         });
     }

@@ -32,6 +32,14 @@ function getNewLocator(oldField: Field, newField: Field) {
     return newField.locators[0];
 }
 
+// T2.1: a matched DOM field takes over the old field's server data (kprpcV2) so an update to the
+// server does not lose the page, placeholder and extra matchers. Whether that data is used is decided
+// when the field is written (Field.toKPRPCFieldDTO2), so a role change is handled there.
+function keepServerData(newField: Field, oldField: Field, resetValue: string, locators?: Locator[]) {
+    const kprpcV2 = oldField.kprpcV2 ? { kprpcV2: oldField.kprpcV2 } : {};
+    return new Field({ ...newField, ...kprpcV2, resetValue, ...(locators ? { locators } : {}) });
+}
+
 export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
     // Every new field is included but we try to only include old fields if
     // they aren't for the same purpose as any of the new fields
@@ -53,7 +61,7 @@ export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
             matchingIndex = oldFields.findIndex(oldField => fieldMatchesType(oldField, newField));
         }
         if (matchingIndex >= 0) {
-            fields.push(new Field({ ...newField, resetValue: oldFields[matchingIndex].value }));
+            fields.push(keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value));
             oldFields.splice(matchingIndex, 1);
             matchedNewFieldIndexes.push(newFieldIndex);
         }
@@ -67,11 +75,9 @@ export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
         }
         if (matchingIndex >= 0) {
             fields.push(
-                new Field({
-                    ...newField,
-                    resetValue: oldFields[matchingIndex].value,
-                    locators: [getNewLocator(oldFields[matchingIndex], newField)]
-                })
+                keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value, [
+                    getNewLocator(oldFields[matchingIndex], newField)
+                ])
             );
             oldFields.splice(matchingIndex, 1);
             matchedNewFieldIndexes.push(newFieldIndex);
@@ -82,7 +88,7 @@ export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
         if (matchedNewFieldIndexes.indexOf(newFieldIndex) >= 0) return;
         const matchingIndex = oldFields.findIndex(oldField => fieldMatches(oldField, newField));
         if (matchingIndex >= 0) {
-            fields.push(new Field({ ...newField, resetValue: oldFields[matchingIndex].value }));
+            fields.push(keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value));
             oldFields.splice(matchingIndex, 1);
         } else {
             fields.push(newField);

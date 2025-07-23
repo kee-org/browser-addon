@@ -34,12 +34,16 @@ export class KFCommands {
                     }
                     break;
                 case Command.GeneratePassword:
-                    kee.initiatePasswordGeneration();
+                    // The focused field of the top frame is the insert target, if it can take one.
+                    kee.initiatePasswordGeneration("command", {
+                        tabId: kee.foregroundTabId,
+                        frameId: 0
+                    });
                     break;
             }
         });
 
-        chrome.contextMenus.onClicked.addListener(info => {
+        chrome.contextMenus.onClicked.addListener((info, tab) => {
             const id = info.menuItemId as string;
             const store = kee.store;
             switch (id) {
@@ -55,7 +59,16 @@ export class KFCommands {
                     }
                     break;
                 case Command.GeneratePassword:
-                    kee.initiatePasswordGeneration();
+                    // An editable field that was right-clicked is the insert target. The frame is
+                    // the one the browser reports for the click, never anything from the page.
+                    if (info.editable && tab?.id !== undefined && info.frameId !== undefined) {
+                        kee.initiatePasswordGeneration("contextMenu", {
+                            tabId: tab.id,
+                            frameId: info.frameId
+                        });
+                    } else {
+                        kee.initiatePasswordGeneration(undefined, undefined, tab?.id);
+                    }
                     break;
             }
             if (id.startsWith("matchedLogin-")) {

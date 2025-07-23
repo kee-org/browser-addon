@@ -9,4 +9,6 @@ export class SaveState {
     lastActiveAt?: Date;
     showURLMismatchWarning: boolean;
     favicon?: string;
+    // The URL of the page whose favicon `favicon` holds.
+    faviconPageUrl?: string;
 }

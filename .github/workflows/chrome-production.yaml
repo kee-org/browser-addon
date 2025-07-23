@@ -1,0 +1,64 @@
+name: Chrome production release
+
+# Promotes a release that has finished beta testing to the production Chrome Web Store item.
+# Run manually (Actions > Chrome production release > Run workflow). The job then waits for
+# approval because it uses the "chrome-production" environment, which should be configured
+# with required reviewers (Settings > Environments).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to promote (e.g. 4.2.3). Must have a GitHub release created by Release CI."
+        required: true
+        type: string
+      publish_type:
+        description: "DEFAULT_PUBLISH releases to all users when Google approve it. STAGED_PUBLISH holds it after approval until you press Publish in the Developer Dashboard."
+        required: true
+        type: choice
+        default: DEFAULT_PUBLISH
+        options:
+          - DEFAULT_PUBLISH
+          - STAGED_PUBLISH
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: chrome-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      # The production ZIP was already built and attached to the release by Release CI, so we
+      # publish exactly what was beta tested rather than rebuilding it.
+      - name: Download the production Chrome ZIP from the release
+        run: gh release download "$TAG" --pattern extension.zip --dir dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+
+      - name: Check the ZIP is the expected production build
+        run: |
+          MANIFEST="$(unzip -p dist/extension.zip manifest.json)"
+          VERSION="$(echo "$MANIFEST" | jq -r .version)"
+          VERSION_NAME="$(echo "$MANIFEST" | jq -r '.version_name // ""')"
+          echo "manifest version: $VERSION, version_name: '$VERSION_NAME'"
+          [ "$VERSION" = "$TAG" ] || { echo "::error::Manifest version $VERSION does not match tag $TAG"; exit 1; }
+          case "$VERSION_NAME" in
+            *beta*) echo "::error::This is the beta build, not the production build"; exit 1 ;;
+          esac
+        env:
+          TAG: ${{ inputs.tag }}
+
+      - name: Publish to the production Chrome Web Store item
+        run: .github/scripts/chrome-webstore-publish.sh "$CHROME_PROD_EXTENSION_ID" dist/extension.zip "$PUBLISH_TYPE"
+        env:
+          PUBLISH_TYPE: ${{ inputs.publish_type }}
+          CHROME_PROD_EXTENSION_ID: ${{ vars.CHROME_PROD_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}

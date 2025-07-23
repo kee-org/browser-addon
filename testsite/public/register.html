@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Create an account</h1>
+<form id="register-form" action="welcome.html" method="post" novalidate>
+    <label>Full name <input id="full-name" name="fullName" type="text" autocomplete="name"></label>
+    <label>E-mail <input id="email" name="email" type="email" autocomplete="email"></label>
+    <label>Username (optional) <input id="new-username" name="newUsername" type="text" autocomplete="username"></label>
+    <label>Password <input id="new-password" name="password" type="password" autocomplete="new-password"></label>
+    <label>Confirm password <input id="confirm-password" name="confirm" type="password" autocomplete="new-password"></label>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="create">Create account</button>
+</form>
+</main>
+<script>
+document.getElementById("register-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var form = event.currentTarget;
+    var email = form.email.value.trim();
+    var password = form.password.value;
+    if (!email) return TestSite.showError("Please enter an e-mail address.");
+    if (TestSite.findAccount(email)) return TestSite.showError("That e-mail address is already registered.");
+    if (password !== form.confirm.value) return TestSite.showError("The two passwords do not match.");
+    var username = form.newUsername.value.trim() || email;
+    var account = TestSite.addAccount({
+        username: username,
+        email: email,
+        fullName: form.fullName.value.trim(),
+        password: password
+    });
+    TestSite.welcome(account);
+});
+</script>
+</body>
+</html>

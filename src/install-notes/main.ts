@@ -29,6 +29,10 @@ async function start() {
         const vuetify = createVuetify({
             components,
             directives,
+            // Vuetify 4 no longer uppercases button text by default; keep the Vuetify 3 appearance
+            defaults: {
+                VBtn: { class: "text-uppercase" }
+            },
             theme: {
                 defaultTheme: configManager.activeTheme,
                 themes: {

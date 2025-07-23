@@ -1,6 +1,14 @@
 import { KeeLogger } from "../common/Logger";
 import { MatchedField } from "./MatchedField";
 import { Field } from "../common/model/Field";
+import { isVisible } from "./visibility";
+import { LoginControl, findUsernameIndex } from "./loginFields";
+import {
+    ShadowFormControl,
+    controlsInShadowRoots,
+    findOpenShadowRoots,
+    outermostLightElement
+} from "./shadowDom";
 
 /*
   This contains code related to the management and manipulation of forms and form fields.
@@ -53,59 +61,52 @@ export class FormUtils {
         } else return true;
     }
 
-    private isAKnownUsernameString(fieldNameIn) {
-        const fieldName = fieldNameIn.toLowerCase();
-        if (
-            fieldName == "username" ||
-            fieldName == "j_username" ||
-            fieldName == "user_name" ||
-            fieldName == "user" ||
-            fieldName == "user-name" ||
-            fieldName == "login" ||
-            fieldName == "vb_login_username" ||
-            fieldName == "name" ||
-            fieldName == "user name" ||
-            fieldName == "user id" ||
-            fieldName == "user-id" ||
-            fieldName == "userid" ||
-            fieldName == "email" ||
-            fieldName == "e-mail" ||
-            fieldName == "id" ||
-            fieldName == "form_loginname" ||
-            fieldName == "wpname" ||
-            fieldName == "mail" ||
-            fieldName == "loginid" ||
-            fieldName == "login id" ||
-            fieldName == "login_name" ||
-            fieldName == "openid_identifier" ||
-            fieldName == "authentication_email" ||
-            fieldName == "openid" ||
-            fieldName == "auth_email" ||
-            fieldName == "auth_id" ||
-            fieldName == "authentication_identifier" ||
-            fieldName == "authentication_id" ||
-            fieldName == "customer_number" ||
-            fieldName == "customernumber" ||
-            fieldName == "onlineid"
-        ) {
-            // etc. etc.
-            return true;
-        }
-        return false;
+    /*
+     * The controls to inspect for a form: its own elements, plus the controls in open shadow roots
+     * under it. A shadow root belongs to the real form when its outermost host is inside the form.
+     * Pseudo forms are plain objects whose elements already include their shadow controls.
+     */
+    private controlsOf(form, shadowRoots?: ShadowRoot[]): ArrayLike<any> {
+        if (!(form instanceof HTMLFormElement)) return form.elements;
+        return [...Array.from(form.elements), ...this.shadowControlsOf(form, shadowRoots)];
+    }
+
+    /*
+     * The <input> and <select> elements in open shadow roots that belong to a real form (its outermost
+     * host is inside the form). Empty for a pseudo form. Pass the scan's shadow roots when there are
+     * some, or they are found by walking the form.
+     */
+    public shadowControlsOf(form, shadowRoots?: ShadowRoot[]): ShadowFormControl[] {
+        if (!(form instanceof HTMLFormElement)) return [];
+        const roots = shadowRoots ?? findOpenShadowRoots(form).roots;
+        return controlsInShadowRoots(
+            roots.filter(root => form.contains(outermostLightElement(root.host)))
+        );
     }
 
     /*
      * getFormFields
      *
-     * Returns the usernameIndex and password fields found in the form.
+     * Returns the index of the username field in otherFields, and the password fields and other
+     * fields found in the form. The username is chosen by findUsernameIndex (see loginFields.ts).
+     * actualUsernameIndex is -1 when the form has no username.
+     *
      * Can handle complex forms by trying to figure out what the
      * relevant fields are.
      *
-     * Returns: [usernameIndex, passwords, ...]
+     * Returns: { actualUsernameIndex, pwFields, otherFields }
      * all arrays are standard javascript arrays
-     * usernameField may be null.
+     *
+     * shadowRoots are the open shadow roots of the document, when the caller has already walked
+     * it for this scan. Without them, the shadow roots under a real form are found by walking the form.
+     * A pseudo form (see FormFilling.scanForOrphanedFields) already lists its shadow controls.
      */
-    public getFormFields(form, isSubmission: boolean, maximumFieldCount: number) {
+    public getFormFields(
+        form,
+        isSubmission: boolean,
+        maximumFieldCount: number,
+        shadowRoots?: ShadowRoot[]
+    ) {
         const pwFields: MatchedField[] = [];
         const otherFields: MatchedField[] = [];
         const allFields: {
@@ -113,28 +114,27 @@ export class FormUtils {
             element: MatchedField;
             type: string;
         }[] = [];
-        let firstPasswordIndex = -1;
-        let firstPossibleUsernameIndex = -1;
-        let usernameIndex = -1;
 
         // search the DOM for any form fields we might be interested in
-        const totalElements = form.elements.length;
+        const elements = this.controlsOf(form, shadowRoots);
+        const totalElements = elements.length;
         const elementLimit = totalElements < 2000 ? totalElements : 2000;
         for (let i = 0; i < elementLimit; i++) {
+            const element = elements[i];
             if (allFields.length > maximumFieldCount) {
                 throw new Error("Too many fields");
             }
             if (
-                form.elements[i].localName.toLowerCase() == "object" ||
-                form.elements[i].localName.toLowerCase() == "keygen" ||
-                form.elements[i].localName.toLowerCase() == "output" ||
-                (form.elements[i].localName.toLowerCase() != "input" &&
-                    (form.elements[i].type == undefined || form.elements[i].type == null))
+                element.localName.toLowerCase() == "object" ||
+                element.localName.toLowerCase() == "keygen" ||
+                element.localName.toLowerCase() == "output" ||
+                (element.localName.toLowerCase() != "input" &&
+                    (element.type == undefined || element.type == null))
             ) {
                 continue; // maybe it's something un-interesting
             }
 
-            const domType: string = form.elements[i].type.toLowerCase();
+            const domType: string = element.type.toLowerCase();
 
             if (domType == "fieldset") continue; // not interested in fieldsets
 
@@ -148,9 +148,9 @@ export class FormUtils {
                 continue; // ignoring other form types
             }
 
-            if (domType == "radio" && isSubmission && form.elements[i].checked == false) continue;
-            if (domType == "password" && isSubmission && !form.elements[i].value) continue;
-            if (domType == "select-one" && isSubmission && !form.elements[i].value) continue;
+            if (domType == "radio" && isSubmission && element.checked == false) continue;
+            if (domType == "password" && isSubmission && !element.value) continue;
+            if (domType == "select-one" && isSubmission && !element.value) continue;
 
             this.Logger.debug(`processing field with domtype ${domType}...`);
             allFields[allFields.length] = {
@@ -158,44 +158,37 @@ export class FormUtils {
                 element: new MatchedField(),
                 type: domType
             };
-            let fieldValue = form.elements[i].value;
+            let fieldValue = element.value;
             if (domType == "checkbox") {
-                if (form.elements[i].checked) fieldValue = "KEEFOX_CHECKED_FLAG_TRUE";
+                if (element.checked) fieldValue = "KEEFOX_CHECKED_FLAG_TRUE";
                 else fieldValue = "KEEFOX_CHECKED_FLAG_FALSE";
             }
-            const field = Field.fromDOM(form.elements[i], domType, fieldValue);
+            const field = Field.fromDOM(element, domType, fieldValue);
             allFields[allFields.length - 1].element.field = field;
-            allFields[allFields.length - 1].element.DOMelement = form.elements[i];
+            allFields[allFields.length - 1].element.DOMelement = element;
 
-            if (domType == "password" && firstPasswordIndex == -1) {
-                firstPasswordIndex = allFields.length - 1;
-            }
-
-            if (
-                this.isATextFormFieldType(domType) &&
-                firstPossibleUsernameIndex == -1 &&
-                (this.isAKnownUsernameString(form.elements[i].name) ||
-                    field.locators[0].labels?.some(label => this.isAKnownUsernameString(label)))
-            ) {
-                firstPossibleUsernameIndex = allFields.length - 1;
-            }
-
-            if (form.elements[i].keeInitialDetectedValue == null) {
-                form.elements[i].keeInitialDetectedValue = fieldValue;
+            if (element.keeInitialDetectedValue == null) {
+                element.keeInitialDetectedValue = fieldValue;
             }
         }
 
-        // Work out which DOM form element is most likely to be the username field.
-        // This information is only used to display the username to the user so an inaccurate
-        // choice won't impact the form detection or filling behaviour.
-        //TODO:5: Extend this to inspect more than just the name of the field. E.g. max length?
-        //TODO:5: For form filling (not submitting) we might want to select based upon found data in KeePass?
-        if (firstPossibleUsernameIndex != -1) usernameIndex = firstPossibleUsernameIndex;
-        else if (firstPasswordIndex > 0) usernameIndex = firstPasswordIndex - 1;
-        this.Logger.debug("usernameIndex: " + usernameIndex);
+        // The username is only used to display and fill the username and to order the fields of a
+        // saved login, so an inaccurate choice does not change which form is detected or filled.
+        const controls = allFields.map((f): LoginControl => {
+            const element = f.element.DOMelement;
+            const kind = f.type == "password" ? "password" : this.isATextFormFieldType(f.type) ? "text" : "other";
+            // A submitted username is one the user typed, so an empty field is never the username.
+            const usable =
+                kind == "text" &&
+                this.isDOMElementVisible(element) &&
+                (!isSubmission || !!element.value);
+            return { element, kind, usable };
+        });
+        const usernameField = allFields[findUsernameIndex(controls)]?.element ?? null;
+        this.Logger.debug("username field found: " + (usernameField !== null));
 
         let otherCount = 0;
-        let actualUsernameIndex = 0;
+        let actualUsernameIndex = -1;
 
         // separate the field data into appropriate variables
         for (let i = 0; i < allFields.length; i++) {
@@ -207,8 +200,8 @@ export class FormUtils {
                 allFields[i].type == "select-one"
             ) {
                 otherFields[otherFields.length] = allFields[i].element;
-                if (i == usernameIndex) actualUsernameIndex = otherCount;
-                else otherCount++;
+                if (allFields[i].element === usernameField) actualUsernameIndex = otherCount;
+                otherCount++;
             }
         }
 
@@ -222,12 +215,21 @@ export class FormUtils {
         };
     }
 
-    // A basic, slightly flawed but fast visibility test
+    // Visibility results are memoised per element until clearVisibilityCache() is called at the
+    // start of each form scan or fill, because the page can change between those operations.
+    private visibilityCache = new WeakMap<Element, boolean>();
+
+    public clearVisibilityCache() {
+        this.visibilityCache = new WeakMap<Element, boolean>();
+    }
+
     public isDOMElementVisible(element: HTMLElement) {
-        if (!element.offsetParent && element.offsetHeight === 0 && element.offsetWidth === 0) {
-            return false;
+        let visible = this.visibilityCache.get(element);
+        if (visible === undefined) {
+            visible = isVisible(element);
+            this.visibilityCache.set(element, visible);
         }
-        return true;
+        return visible;
     }
 
     // // used for multipage stuff that we might not be able to support yet in webextensions

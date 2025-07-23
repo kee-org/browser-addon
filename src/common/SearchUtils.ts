@@ -1,4 +1,5 @@
 import { KeeLog } from "./Logger";
+import { readExpiredEntriesMode } from "./expiry";
 import { SearchConfig } from "./model/SearchConfig";
 import { EntrySummary } from "./model/EntrySummary";
 import { Group } from "./model/Group";
@@ -90,6 +91,7 @@ export function resolveConfig(config: Partial<SearchConfig>) {
         weightGroups: config.weightGroups || 0.25,
         weightURLs: config.weightURLs || 0.75,
         maximumResults: typeof config.maximumResults !== "undefined" ? config.maximumResults : 30,
+        expiredEntriesMode: readExpiredEntriesMode(config.expiredEntriesMode),
         onComplete: config.onComplete,
         onMatch: config.onMatch
     };

@@ -12,6 +12,7 @@ import { defaultSiteConfig } from "./DefaultSiteConfig";
 import { utils } from "./utils";
 import { Field } from "./model/Field";
 import { KeeLog } from "./Logger";
+import { DEFAULT_REMINDER_DAYS, pruneSnoozes } from "./expiry";
 
 type SiteConfigNodeAndIndex = {
     node: SiteConfigNode;
@@ -78,6 +79,10 @@ defaultConfig.theme = null;
 defaultConfig.hideConfirmationAfterSave = false;
 defaultConfig.mustShowReleaseNotesAtStartup = false;
 defaultConfig.autoFillFieldsWithExistingValue = false;
+defaultConfig.passkeysEnabled = false;
+defaultConfig.expiredEntriesMode = "remind";
+defaultConfig.expiryReminderDays = DEFAULT_REMINDER_DAYS;
+defaultConfig.expirySnoozes = {};
 
 export class ConfigManager {
     public current: Config;
@@ -126,6 +131,8 @@ export class ConfigManager {
     }
 
     public async save() {
+        // Snoozes that have ended are dropped here, so the map stays small.
+        this.current.expirySnoozes = pruneSnoozes(this.current.expirySnoozes, Date.now());
         const configString = JSON.stringify(this.current);
         const pages = this.splitStringToPages(configString);
         const configValues: any = {};
@@ -146,7 +153,7 @@ export class ConfigManager {
         // as well just increment the version number and run a migration once
         // rather than incur increased ongoing load costs.
         const config = await chrome.storage.local.get();
-        const pageCount = config["keeConfigPageCount"];
+        const pageCount = config["keeConfigPageCount"] as number;
 
         if (pageCount) {
             let configString = "";
@@ -156,7 +163,7 @@ export class ConfigManager {
             }
             if (configString) this.current = JSON.parse(configString);
         } else {
-            const oldPageCount = config["keefoxConfigPageCount"];
+            const oldPageCount = config["keefoxConfigPageCount"] as number;
 
             if (oldPageCount) {
                 let configString = "";
@@ -224,7 +231,7 @@ export class ConfigManager {
 
     private reload(onLoaded?) {
         chrome.storage.local.get().then(config => {
-            const pageCount = config["keeConfigPageCount"];
+            const pageCount = config["keeConfigPageCount"] as number;
 
             if (pageCount) {
                 let configString = "";

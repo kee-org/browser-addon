@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-step sign in | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Sign in</h1>
+<form id="step1-form" novalidate>
+    <p>Step 1 of 2</p>
+    <label>E-mail <input id="email" name="email" type="email" autocomplete="username" required></label>
+    <button type="submit" id="continue">Continue</button>
+</form>
+<form id="step2-form" novalidate hidden>
+    <p>Step 2 of 2: signing in as <strong id="step2-user"></strong></p>
+    <label>Password <input id="password" name="password" type="password" autocomplete="current-password"></label>
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="sign-in">Sign in</button>
+</form>
+</main>
+<script>
+// Step 1 either reveals the password field on this page (the default) or navigates to a second
+// page (?variant=navigate), which is the same as two-step-password.html.
+document.getElementById("step1-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var email = event.currentTarget.email.value.trim();
+    if (!TestSite.findAccount(email)) {
+        return;
+    }
+    if (new URLSearchParams(window.location.search).get("variant") === "navigate") {
+        window.location.assign("two-step-password.html?email=" + encodeURIComponent(email));
+        return;
+    }
+    document.getElementById("step2-user").textContent = email;
+    document.getElementById("step1-form").hidden = true;
+    document.getElementById("step2-form").hidden = false;
+    document.getElementById("password").focus();
+});
+
+document.getElementById("step2-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var email = document.getElementById("step2-user").textContent;
+    var account = TestSite.checkLogin(email, event.currentTarget.password.value);
+    if (!account) {
+        TestSite.showError("The password is wrong. Please try again.");
+        return;
+    }
+    TestSite.welcome(account);
+});
+</script>
+</body>
+</html>

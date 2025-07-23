@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in (shadow DOM, added later) | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Sign in (web component added later)</h1>
+<p>The page loads with no sign-in form. One second later a web component with a form in its open shadow root is added.</p>
+<div id="slot"></div>
+</main>
+<script>
+// The same form markup as shadow-login.html, built into the shadow root when the element connects.
+var FORM = '<form id="shadow-form" novalidate>' +
+    '<label>Username or e-mail <input id="username" name="username" type="text" autocomplete="username"></label>' +
+    '<label>Password <input id="password" name="password" type="password" autocomplete="current-password"></label>' +
+    '<p id="error" class="error" role="alert" hidden></p>' +
+    '<button type="submit" id="sign-in">Sign in</button></form>';
+
+class LateLoginForm extends HTMLElement {
+    connectedCallback() {
+        if (this.shadowRoot) return;
+        var root = this.attachShadow({ mode: "open" });
+        root.innerHTML = FORM;
+        root.getElementById("shadow-form").addEventListener("submit", function (event) {
+            event.preventDefault();
+            var form = event.currentTarget;
+            var account = TestSite.checkLogin(form.username.value.trim(), form.password.value);
+            if (!account) {
+                var error = root.getElementById("error");
+                error.textContent = "The username or password is wrong. Please try again.";
+                error.hidden = false;
+                return;
+            }
+            TestSite.welcome(account);
+        });
+    }
+}
+customElements.define("late-login-form", LateLoginForm);
+
+setTimeout(function () {
+    document.getElementById("slot").appendChild(document.createElement("late-login-form"));
+}, 1000);
+</script>
+</body>
+</html>

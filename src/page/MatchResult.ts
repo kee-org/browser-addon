@@ -8,6 +8,11 @@ export class MatchResult {
     usernameIndexArray: number[];
     passwordFieldsArray: MatchedField[][];
     otherFieldsArray: MatchedField[][];
+    // Per form: a password-less login form (see passwordlessLogin.ts), which is never auto-submitted
+    passwordlessLoginArray: boolean[];
+    // Per form: a password-less form that is filled only in the fields an entry shares an id or name
+    // with, and never auto-submitted (see fieldHints.ts)
+    fieldHintFormArray: boolean[];
     currentPage: number;
     allMatchingLogins: any[];
     formRelevanceScores: number[];

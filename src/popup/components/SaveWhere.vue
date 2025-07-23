@@ -2,7 +2,7 @@
     <div>
         <v-slide-y-transition>
             <v-container class="ma-0 pa-0" style="cursor: default; padding: 0; margin: 0">
-                <v-row justify="center" style="cursor: default; padding: 0; margin: 0">
+                <v-row class="justify-center" style="cursor: default; padding: 0; margin: 0">
                     <v-col style="cursor: default; padding: 0; margin: 0" class="text-6 text-center">
                         {{ $i18n("where") }}
                     </v-col>

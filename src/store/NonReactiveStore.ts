@@ -1,12 +1,13 @@
 import * as types from "./mutation-types";
-import { defaults, type KeeState } from "./KeeState";
+import { createDefaultState, type KeeState } from "./KeeState";
 import { SaveState } from "../common/SaveState";
 import { Entry } from "../common/model/Entry";
 import { SaveEntryResult } from "../common/SaveEntryResult";
-import { Field } from "../common/model/Field";
+import { DEFAULT_PASSWORD_FIELD_NAME, DEFAULT_USERNAME_FIELD_NAME, Field } from "../common/model/Field";
 import { Database } from "../common/model/Database";
 import { KeeNotification } from "../common/KeeNotification";
 import { PasswordProfile } from "../common/model/PasswordProfile";
+import type { GeneratorSiteRules } from "../common/passwordRulesProfile";
 import type { SubmittedData } from "../common/SubmittedData";
 import { EntrySummary } from "../common/model/EntrySummary";
 import { Mutation } from "./Mutation";
@@ -23,7 +24,7 @@ declare type BackgroundDistributor = (mutation: Mutation, excludedPort?: chrome.
 
 export default class NonReactiveStore {
 
-    private _state: KeeState = defaults;
+    private _state: KeeState = createDefaultState();
 
     public get state() : KeeState {
         return this._state;
@@ -62,6 +63,8 @@ export default class NonReactiveStore {
             this.updateNotifications(mutation.payload, false);
         } else if (mutation.type === types.updatePasswordProfiles) {
             this.updatePasswordProfiles(mutation.payload, false);
+        } else if (mutation.type === types.updateSiteRules) {
+            this.updateSiteRules(mutation.payload, false);
         } else if (mutation.type === types.updateSaveEntryResult) {
             this.updateSaveEntryResult(mutation.payload, false);
         } else if (mutation.type === types.updateSaveState) {
@@ -134,6 +137,11 @@ export default class NonReactiveStore {
         this.state.generatedPassword = payload;
         if (distribute) this.distributeAction?.(new Mutation(types.updateGeneratedPassword, payload));
     }
+    public updateSiteRules(payload: GeneratorSiteRules | null, distribute: boolean = true) {
+        undefAbort(payload);
+        this.state.siteRules = payload;
+        if (distribute) this.distributeAction?.(new Mutation(types.updateSiteRules, payload));
+    }
     public updateSubmittedData(payload: SubmittedData, distribute: boolean = true) {
         undefAbort(payload);
         if (!this.state.saveState) {
@@ -196,7 +204,7 @@ export default class NonReactiveStore {
                 this.state.saveState.newEntry.fields.splice(
                     originalFieldIndex,
                     0,
-                    new Field({ ...newUsername, name: "KeePass username" })
+                    new Field({ ...newUsername, name: DEFAULT_USERNAME_FIELD_NAME })
                 );
             }
         } else if (originalFieldIndex === firstPasswordFieldIndex) {
@@ -208,7 +216,7 @@ export default class NonReactiveStore {
                 this.state.saveState.newEntry.fields.splice(
                     originalFieldIndex,
                     0,
-                    new Field({ ...newPassword, name: "KeePass password" })
+                    new Field({ ...newPassword, name: DEFAULT_PASSWORD_FIELD_NAME })
                 );
             }
         }

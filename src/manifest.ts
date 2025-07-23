@@ -2,6 +2,14 @@
 import fs from "fs-extra";
 import type PkgType from "../package.json";
 import { isBeta, isDev, isChrome, port, r } from "../scripts/utils";
+import { KEE_VAULT_URL_PATTERNS } from "./common/vaultUrls";
+
+// Development builds only: a locally served Kee Vault 2 (tool/dev_web.sh --localhost, http://localhost:8087).
+// Kept out of the shared vaultUrls list so that release builds never trust localhost.
+// Globs (content script include/exclude_globs) may wildcard the port.
+const DEV_LOCALHOST_PATTERNS: string[] = isDev ? ["http://localhost:*/*"] : [];
+// Match patterns may not (Firefox rejects "localhost:*"); omitting the port matches any port.
+const DEV_LOCALHOST_MATCHES: string[] = isDev ? ["http://localhost/*"] : [];
 
 type Manifest = chrome.runtime.Manifest;
 
@@ -30,7 +38,7 @@ export async function getManifest() {
         content_scripts: [{
             all_frames: true,
             matches: ["<all_urls>"],
-            exclude_globs: ["https://app-dev.kee.pm:8087/*", "https://app-beta.kee.pm/*", "https://app.kee.pm/*", "https://keevault.pm/*"],
+            exclude_globs: [...KEE_VAULT_URL_PATTERNS, ...DEV_LOCALHOST_PATTERNS],
             js: [
                 "./dist/page/index.global.js"
             ],
@@ -38,7 +46,7 @@ export async function getManifest() {
         }, {
             all_frames: false,
             matches: ["<all_urls>"],
-            include_globs: ["https://app-dev.kee.pm:8087/*", "https://app-beta.kee.pm/*", "https://app.kee.pm/*", "https://keevault.pm/*"],
+            include_globs: [...KEE_VAULT_URL_PATTERNS, ...DEV_LOCALHOST_PATTERNS],
             js: [
                 "./dist/vault/index.global.js"
             ],
@@ -97,18 +105,13 @@ export async function getManifest() {
         web_accessible_resources: [
             {
                 resources: ["lib/linkContentScriptToKeeVaultWebsite.js"],
-                matches: ["*://*.kee.pm/*", "*://*.keevault.pm/*"]
-            },
-            {
-                resources: ["dist/panels/*"],
-                matches: ["<all_urls>"]
+                matches: ["*://*.kee.pm/*", "*://*.keevault.pm/*", ...DEV_LOCALHOST_MATCHES]
             }
         ],
         content_security_policy: {
             extension_pages: isDev
                 // http://localhost:${port} is required on dev for Vite script to load
                 // http://localhost:8099 for Vue devtools connection
-                // https://bugzilla.mozilla.org/show_bug.cgi?id=1864284 prevents this from working in Firefox
                 ? `script-src 'self' http://localhost:${port} http://localhost:8099`
                 : "script-src 'self'" // default FF 106 & Chrome 111
         },
@@ -141,7 +144,7 @@ export async function getManifest() {
             "gecko": {
                 "id": "keefox@chris.tomlinson",
                 "update_url": "https://raw.githubusercontent.com/kee-org/browser-addon-updates/master/beta/update.json",
-                "strict_min_version": "126.0"
+                "strict_min_version": "153.0"
             }
         },
         minimum_chrome_version: "123"

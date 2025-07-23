@@ -1,6 +1,9 @@
+import type { ExpiredEntriesMode } from "./expiry";
+
 export type SiteConfigMethod = "Exact" | "Prefix" | "Regex";
 export type SiteConfigTarget = "Domain" | "Host" | "Page";
 export type SiteConfigNodeType = "Migration" | "User" | "Default" | "Auto";
+// Whether Kee may contact a website to look for a change-password page (see background/changePassword.ts).
 
 export class FormMatchConfig {
     form?: {
@@ -20,6 +23,8 @@ export class SiteConfig {
     preventSaveNotification?: boolean;
     listMatchingCaseSensitive?: boolean;
     preferredEntryUuid?: string;
+    // Kee does not handle passkey requests on this site (PASSKEYS_PLAN 15.4).
+    passkeysDisabled?: boolean;
 }
 
 export class SiteConfigNode {
@@ -45,6 +50,13 @@ export class SiteConfigIndex {
 }
 
 export class Config {
+    // What to do with expired entries (see common/expiry.ts). "hide" leaves them out of matching,
+    // search and the saved-logins lists.
+    expiredEntriesMode: ExpiredEntriesMode;
+    // Days before expiry at which an entry is flagged as expiring soon (0 to 365).
+    expiryReminderDays: number;
+    // Notices snoozed until a time, keyed by "dbFileName|uuid" (see expiryKey). Pruned on save.
+    expirySnoozes: Record<string, number>;
     autoFillDialogs: boolean;
     autoFillForms: boolean;
     autoFillFormsWithMultipleMatches: boolean;
@@ -96,4 +108,6 @@ export class Config {
     hideConfirmationAfterSave: boolean;
     mustShowReleaseNotesAtStartup: boolean;
     autoFillFieldsWithExistingValue: boolean;
+    // Use Kee for passkeys (WebAuthn). Off by default; a local decision, never synced (PASSKEYS_PLAN 15.4).
+    passkeysEnabled: boolean;
 }

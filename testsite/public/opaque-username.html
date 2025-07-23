@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Sign in</h1>
+<form id="login-form" novalidate>
+    <input id="f_x9" name="f_x9" type="text">
+    <input id="f_x8" name="f_x8" type="password">
+    <p id="error" class="error" role="alert" hidden></p>
+    <button type="submit" id="submit">Sign in</button>
+</form>
+</main>
+<script>
+document.getElementById("login-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var account = TestSite.checkLogin(document.getElementById("f_x9").value.trim(), document.getElementById("f_x8").value);
+    if (!account) {
+        TestSite.showError("Wrong username or password.");
+        return;
+    }
+    TestSite.welcome(account);
+});
+</script>
+</body>
+</html>

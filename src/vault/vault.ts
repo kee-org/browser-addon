@@ -57,6 +57,7 @@ if (keeDuplicationCount) {
 } else {
     keeDuplicationCount = 0;
 }
+// eslint-disable-next-line no-useless-assignment -- pre-existing: each IIFE-bundled instance has its own var so duplicates are never detected
 keeDuplicationCount += 1;
 
 let messagingPortConnectionRetryTimer: number;

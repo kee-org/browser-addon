@@ -1,6 +1,7 @@
 import type { ResultWrapper } from "./kprpcClient";
 import { KeeLog } from "../common/Logger";
 import { configManager } from "../common/ConfigManager";
+import { FeatureFlags } from "../common/FeatureFlags";
 
 /*
 WebsocketSessionManager.js manages the low-level websocket connection between this
@@ -51,6 +52,10 @@ export class WebsocketSessionManager {
 
     public setClaimedFeatures(features) {
         this._features = features;
+    }
+
+    public isDtoV2Mode() {
+        return FeatureFlags.serverSupportsDtoV2(this.features());
     }
 
     public registerCallback(

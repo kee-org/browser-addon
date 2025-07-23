@@ -7,6 +7,7 @@ export const updateLastKeePassRPCRefresh = "updateLastKeePassRPCRefresh";
 export const updateKeePassDatabases = "updateKeePassDatabases";
 export const updatePasswordProfiles = "updatePasswordProfiles";
 export const updateGeneratedPassword = "updateGeneratedPassword";
+export const updateSiteRules = "updateSiteRules";
 export const updateNotifications = "updateNotifications";
 export const updateSubmittedData = "updateSubmittedData";
 export const updateLoginsFound = "updateLoginsFound";

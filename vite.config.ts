@@ -7,7 +7,7 @@ import IconsResolver from "unplugin-icons/resolver";
 import Components from "unplugin-vue-components/vite";
 import AutoImport from "unplugin-auto-import/vite";
 import UnoCSS from "unocss/vite";
-import { isBeta, isDev, port, r } from "./scripts/utils";
+import { isBeta, isDev, port, r } from "./scripts/utils.ts";
 
 export const sharedConfig: UserConfig = {
     root: r("src"),
@@ -98,14 +98,13 @@ export default defineConfig(({ command }) => ({
         //TODO:f: consider excluding from prod package once dust from MV3 migration has settled:
         // sourcemap: (isDev || isBeta) ? true : false,
         sourcemap: true,
-        rollupOptions: {
+        rolldownOptions: {
             input: {
                 settings: r("src/settings/index.html"),
                 popup: r("src/popup/index.html"),
                 srp: r("src/dialogs/SRP.html"),
                 networkAuth: r("src/dialogs/NetworkAuth.html"),
-                vuePanels: r("src/panels/panels.html"),
-                legacyPanels: r("src/panels/panelsLegacy.html"),
+                passkeyConsent: r("src/dialogs/passkeyConsent.html"),
                 installNotes: r("src/install-notes/index.html"),
                 updateNotes: r("src/release-notes/update-notes.html")
             }
@@ -122,13 +121,16 @@ export default defineConfig(({ command }) => ({
     test: {
         globals: true,
         environment: "node",
-        cache: false
-		// setupFiles: [
-		// 	"../vitest.setup.js",
-		// 	"jest-webextension-mock"
-		// ],
-        // sequence: {
-        //     setupFiles: "list"
-        // }
+        cache: false,
+        // Paths are relative to the Vitest root, which is `src`.
+        setupFiles: ["../vitest.setup.js"],
+        server: {
+            deps: {
+                // @gorhill/publicsuffixlist keeps its parsed list in a module-level singleton.
+                // Vitest does not re-evaluate externalised node_modules on vi.resetModules(), so
+                // inline it to give each test a fresh copy alongside the re-imported app modules.
+                inline: [/@gorhill\/publicsuffixlist/]
+            }
+        }
     }
 }));

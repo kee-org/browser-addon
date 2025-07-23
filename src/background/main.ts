@@ -1,12 +1,18 @@
-import { isFirefox } from "webext-detect-page";
+import { isFirefox } from "webext-detect";
 import { kee } from "./KF";
+import { markStartupComplete } from "./startup";
 import { commandManager } from "./commands";
 import { KeeLog } from "../common/Logger";
+import { KEE_VAULT_URL_PREFIXES } from "../common/vaultUrls";
 import { configManager } from "../common/ConfigManager";
 import { Action } from "../common/Action";
 import type { AddonMessage } from "../common/AddonMessage";
 import { configSyncManager } from "./ConfigSyncManager";
 import { NetworkAuth } from "./NetworkAuth";
+import { isInjectableTabUrl } from "./injectableTab";
+import { pageStateOf } from "./pageState";
+import { getPasskeyManager, passkeyScripting } from "./passkeys/passkeyDeps";
+import { ensurePasskeyScriptsRegistered } from "./passkeys/registerContentScripts";
 
 // only on dev mode
 if (import.meta.hot) {
@@ -57,17 +63,26 @@ async function ensureStarted() {
         // window.KeePersistentLogger.init(configManager.current.logLevel >= 4);
         KeeLog.attachConfig(configManager.current);
         await showReleaseNotesAfterUpdate();
+        await getPasskeyManager().restoreAfterRestart();
+        await syncPasskeyScripts();
         resolveInitialised(await kee.init());
         hasInitialised = true;
-        configManager.addChangeListener(() =>
-            configSyncManager.updateToRemoteConfig(configManager.current)
-        );
+        configManager.addChangeListener(() => {
+            configSyncManager.updateToRemoteConfig(configManager.current);
+            void syncPasskeyScripts();
+        });
         chrome.action.enable();
+        markStartupComplete();
         console.debug("LIFECYCLE: main enabled action");
     }
     finally {
         initialising = false;
     }
+}
+
+// Registers or removes the passkey content scripts to match the passkeysEnabled setting (13.1).
+async function syncPasskeyScripts() {
+    await ensurePasskeyScriptsRegistered(passkeyScripting(), chrome.storage.local, configManager.current.passkeysEnabled === true);
 }
 
 async function showReleaseNotesAfterUpdate() {
@@ -115,10 +130,10 @@ function updateForegroundTab(tabId: number) {
                     port.postMessage({
                         isForegroundTab: true,
                         action: Action.DetectForms,
-                        resetState: kee.store.state
+                        resetState: pageStateOf(kee.store.state)
                     } as AddonMessage);
                 } catch (e) {
-                    if (KeeLog && KeeLog.warn) KeeLog.warn("Failed to post a message to a foreground tab port. Will remove the port now.");
+                    if (KeeLog && KeeLog.warn) KeeLog.warn(`Failed to post a message to a foreground tab port (tab ${tabId}, frame ${frameIndex}). Will remove the port now. Reason: ${e?.message ?? e}`);
                     ports.delete(frameIndex);
                 }
             });
@@ -140,20 +155,20 @@ if (!isFirefox()) {
             // the manifest because there is no API available to automatically handle
             // the manifest globs and it's not worth bundling a generic parser for
             // just this one use case.
-            const vaultURLs = [
-                "https://app-dev.kee.pm:8087/",
-                "https://app-beta.kee.pm/",
-                "https://app.kee.pm/",
-                "https://keevault.pm/"
-            ];
+            const vaultURLs = KEE_VAULT_URL_PREFIXES;
 
-            const loadOperations = [];
+            // Injection into a single restricted or already-closed tab can fail. That must not
+            // reject the whole batch or log an error on every extension update, so each
+            // operation is caught separately and logged at debug level only.
+            const logInjectionFailure = (e: Error) => {
+                KeeLog.debug("Skipped content script injection into a tab: " + (e?.message ?? e));
+            };
+
+            const loadOperations: Promise<unknown>[] = [];
             const loadContentScripts = (tab: chrome.tabs.Tab) => {
-                // Firefox used to open every new tab with an about page so maybe it was important
-                // to not block that injection but I think that is no longer an issue so we can
-                // avoid the log noise by skipping those pages now.
-                if (tab.url && tab.url.startsWith("about:")) return;
-                if (tab.url && tab.url.startsWith("chrome://")) return;
+                // Restricted pages (chrome://, about:, the web stores and so on) cannot be
+                // injected into, so skip them before attempting anything.
+                if (!isInjectableTabUrl(tab.url)) return;
                 if (script.exclude_globs && script.exclude_globs.length > 0) {
                     if (vaultURLs.some(excludedURL => tab.url.startsWith(excludedURL))) return;
                 }
@@ -164,13 +179,13 @@ if (!isFirefox()) {
                     loadOperations.push(chrome.scripting.executeScript({
                         target: { tabId: tab.id, allFrames },
                         files: script.js
-                    }));
+                    }).catch(logInjectionFailure));
                 }
                 if (script?.css?.length > 0) {
                     loadOperations.push(chrome.scripting.insertCSS({
                         target: { tabId: tab.id, allFrames },
                         files: script.css
-                    }));
+                    }).catch(logInjectionFailure));
                 }
             };
             try {
@@ -233,9 +248,13 @@ chrome.alarms.onAlarm.addListener(alarm => {
 
         case "ensureActive":
             ensureStarted();
+            getPasskeyManager().sweep();
             break;
     }
 });
+
+// Closes the passkey consent window's request when the user closes the window (SI-8).
+chrome.windows.onRemoved.addListener(windowId => getPasskeyManager().onWindowRemoved(windowId));
 
 chrome.idle.setDetectionInterval(userBusySeconds);
 chrome.idle.onStateChanged.addListener(status => {
@@ -272,22 +291,25 @@ chrome.runtime.onConnect.addListener(async port => {
 
 // With MV3 we must always listen to httpauth requests and decide whether to handle them
 // based on whether we have already initialised the pinia store, got connected to KPRPC, have open DBs, etc.
+// @types/chrome models neither Firefox's Promise-returning "blocking" listeners nor the
+// void-returning "asyncBlocking" callback form, hence the listener type assertions below.
+type OnAuthRequiredListener = Parameters<typeof chrome.webRequest.onAuthRequired.addListener>[0];
 if (isFirefox()) {
     chrome.webRequest.onAuthRequired.addListener(
-        async (requestDetails): Promise<chrome.webRequest.BlockingResponse> => {
+        (async (requestDetails: chrome.webRequest.OnAuthRequiredDetails): Promise<chrome.webRequest.BlockingResponse> => {
             if (KeeLog?.debug) KeeLog.debug("onAuthRequired request started");
             // We may crash at startup / session restore if we're not initialised yet
             await Promise.race([initialised, new Promise(resolve => self.setTimeout(resolve, 20000))]);
             if (KeeLog?.debug) KeeLog.debug("onAuthRequired request ongoing");
             const result = await networkAuth.provideCredentialsAsync(requestDetails);
             return result;
-        },
+        }) as unknown as OnAuthRequiredListener,
         { urls: ["<all_urls>"] },
         ["blocking"]
     );
 } else {
     chrome.webRequest.onAuthRequired.addListener(
-        (requestDetails, callback) => {
+        ((requestDetails: chrome.webRequest.OnAuthRequiredDetails, callback: (response: chrome.webRequest.BlockingResponse) => void) => {
             if (KeeLog?.debug) KeeLog.debug("onAuthRequired request started");
             Promise.race([
                 initialised,
@@ -297,7 +319,7 @@ if (isFirefox()) {
                 if (KeeLog?.debug) KeeLog.debug("onAuthRequired request ongoing");
                 networkAuth.provideCredentialsAsyncBlockingCallback(requestDetails, callback);
             });
-        },
+        }) as OnAuthRequiredListener,
         { urls: ["<all_urls>"] },
         ["asyncBlocking"]
     );

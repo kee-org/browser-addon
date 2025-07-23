@@ -6,6 +6,7 @@ import type { SubmittedData } from "./SubmittedData";
 import type { KeeState } from "../store/KeeState";
 import { Entry } from "./model/Entry";
 import { Mutation } from "../store/Mutation";
+import type { InsertResult } from "./insertResult";
 
 // Do not use classes on this interface unless they are simple data
 // objects that can be represented in JSON. This interface is used
@@ -14,6 +15,15 @@ import { Mutation } from "../store/Mutation";
 // this rule is followed. In cases where a class with additional
 // functionality is required, manually new up each object as and
 // when required or use static methods instead.
+
+// What the password generator knows about the page field it was opened for (context menu item or
+// keyboard command). Built by the page frame from its own DOM, passed on by the background.
+export interface GeneratorTarget {
+    // The field can take the generated password, so the generator offers Insert.
+    canInsert: boolean;
+    // The field's passwordrules attribute, when it has a usable one.
+    passwordRules?: string;
+}
 
 export interface AddonMessage {
     frameState?: FrameState;
@@ -31,7 +41,11 @@ export interface AddonMessage {
     passwordProfiles?: PasswordProfile[];
     generatedPassword?: string;
     passwordProfile?: string;
+    // Page-supplied password rules (the field's passwordrules attribute), sent by the generator.
+    passwordRules?: string;
     submittedData?: SubmittedData;
+    // Sent when the user submitted the credentials Kee filled in. Never contains a password.
+    filledLoginSubmitted?: { url: string; username?: string };
     loginEditor?: { uuid: string; DBfilename: string };
     loginsFound?: boolean;
     initialState?: KeeState;
@@ -39,4 +53,24 @@ export interface AddonMessage {
     mutation?: Mutation;
     url?: string;
     copyToClipboard?: string;
+    // Popup asks (action FindChangePasswordUrl, with url) and receives the answer here.
+    changePasswordResult?: { changePasswordUrl: string | null };
+    // Which field the generator is for: "contextMenu" (the right-clicked field) or "command" (the
+    // focused field). Sent by the background to the page frame with QueryGeneratorTarget.
+    insertFrom?: "contextMenu" | "command";
+    // The page's answer to QueryGeneratorTarget.
+    generatorTarget?: GeneratorTarget;
+    // Sent to the popup with its initial state when it was opened to show the password generator.
+    generatorLaunch?: GeneratorTarget;
+    // Set when the popup was opened from a page field icon, and its matches were taken from that frame.
+    matchesLaunch?: boolean;
+    // Text for Action.FillContextTarget. Never logged.
+    value?: string;
+    // Answer to an insert: the page's result, or the background's result for the popup's generator.
+    insertResult?: InsertResult;
+    // Page asks which ids and names the entries matching its URL use. Only ids and names are
+    // returned, never values or entry details.
+    fieldHints?: { uri: string };
+    // The background's answer: one flat, de-duplicated list of non-empty ids and names.
+    fieldHintsResult?: { uri: string; names: string[] };
 }

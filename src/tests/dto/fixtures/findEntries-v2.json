@@ -1,0 +1,162 @@
+[
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Example login",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDAx", "valuePath": "UserName", "resolvedValue": "alice", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDAx", "valuePath": "Password", "resolvedValue": "correct horse", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktZGVmYXVsdC0wMDE=",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Never auto-fill, never auto-submit",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDI=", "valuePath": "UserName", "resolvedValue": "bob", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDI=", "valuePath": "Password", "resolvedValue": "b0b-pass", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "NeverAutoFillNeverAutoSubmit",
+    "uniqueID": "ZW50cnktbmV2ZXItMDAy",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Never auto-submit",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDM=", "valuePath": "UserName", "resolvedValue": "carol", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDM=", "valuePath": "Password", "resolvedValue": "c4r0l", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "NeverAutoSubmit",
+    "uniqueID": "ZW50cnktbm9zdWJtaXQtMDAz",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Always auto-fill and auto-submit",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDQ=", "valuePath": "UserName", "resolvedValue": "dave", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDQ=", "valuePath": "Password", "resolvedValue": "d4v3", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "AlwaysAutoFillAlwaysAutoSubmit",
+    "uniqueID": "ZW50cnktYWxsd2F5cy0wMDQ=",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Always auto-fill",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDU=", "valuePath": "UserName", "resolvedValue": "erin", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDU=", "valuePath": "Password", "resolvedValue": "3r1n", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "AlwaysAutoFill",
+    "uniqueID": "ZW50cnktYWx3YXlzLTAwNQ==",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Always auto-fill, never auto-submit",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDY=", "valuePath": "UserName", "resolvedValue": "frank", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDY=", "valuePath": "Password", "resolvedValue": "fr4nk", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "AlwaysAutoFillNeverAutoSubmit",
+    "uniqueID": "ZW50cnktYWx3YXlzLW5ldmVyLTAwNg==",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Placeholder and page 2 field",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDc=", "valuePath": "UserName", "resolvedValue": "gina", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDc=", "valuePath": "Password", "resolvedValue": "g1n4", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] },
+      {
+        "uuid": "cmVjb3ZlcnktZmllbGQtMDA3",
+        "name": "Recovery code",
+        "valuePath": ".",
+        "value": "{REF:P@I:46C9B1FFBD4ABC4BBB260C6190BAD20C}",
+        "resolvedValue": "hunter2",
+        "page": 2,
+        "type": "Password",
+        "placeholderHandling": "Enabled",
+        "matcherConfigs": [
+          { "customMatcher": { "ids": [], "names": ["recovery"], "types": ["password"], "queries": [], "labels": [], "autocompleteValues": [] } }
+        ]
+      }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktcGxhY2Vob2xkZXItMDA3",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "index": "0" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://shop.example.net/"],
+    "title": "Custom query matcher",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDg=", "valuePath": "UserName", "resolvedValue": "hank", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      {
+        "uuid": "YWNjdC1maWVsZC0wMDg=",
+        "name": "Account number",
+        "valuePath": ".",
+        "value": "ACC-0042",
+        "resolvedValue": "ACC-0042",
+        "page": 1,
+        "type": "Text",
+        "matcherConfigs": [
+          { "customMatcher": { "ids": ["acct-no"], "names": [], "types": ["text"], "queries": ["input[data-testid='acct']"], "labels": ["Account number"], "autocompleteValues": [] } }
+        ]
+      }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktcXVlcnktMDA4",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "base64": "iVBORw0KGgo=" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://bank.example.com/login"],
+    "title": "Bank login with expiry",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDk=", "valuePath": "UserName", "resolvedValue": "100200300", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDk=", "valuePath": "Password", "resolvedValue": "b4nk", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktZXhwaXJ5LTAwOQ==",
+    "parent": { "title": "Banking", "uniqueID": "YmFua2luZy1ncm91cC0wMDI=", "icon": { "base64": "iVBORw0KGgo=" }, "path": "Personal/Banking" },
+    "icon": { "index": "1" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": { "base64": "iVBORw0KGgo=" }, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "expiryTime": "2026-12-31T23:59:59Z",
+    "authenticationMethods": ["password"]
+  }
+]

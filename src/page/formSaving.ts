@@ -6,18 +6,27 @@ import { configManager } from "../common/ConfigManager";
 import type { AddonMessage } from "../common/AddonMessage";
 import { MatchedField } from "./MatchedField";
 import { Field } from "../common/model/Field";
+import { isMaskedValue } from "../common/maskedValue";
 import punycode from "punycode/";
+
+// A click on a submit button and the form's submit event that follows it are two events for one
+// attempt. Further events for the same form within this window (ms) are ignored.
+const DUPLICATE_SUBMIT_WINDOW_MS = 1000;
 
 interface SubmitHandlerAttachment {
     target: HTMLElement;
     handler: (e: Event) => void;
     form: HTMLFormElement;
+    // Fields where pressing Enter counts as a submit attempt, and the listener attached to each.
+    enterFields: HTMLElement[];
+    keyHandler: (e: KeyboardEvent) => void;
 }
 
 export class FormSaving {
     private Logger: KeeLogger;
     private formUtils: FormUtils;
     private SubmitHandlerAttachments: SubmitHandlerAttachment[] = [];
+    private lastHandledSubmit: { form: HTMLFormElement; time: number } = null;
     private matchResult: MatchResult; //TODO:5: May be overkill to have all this data available for saving
 
     constructor(private myPort: chrome.runtime.Port, logger: KeeLogger, formUtils: FormUtils) {
@@ -25,15 +34,42 @@ export class FormSaving {
         this.formUtils = formUtils;
     }
 
-    public addSubmitHandler(target: HTMLElement, formToSubmit: HTMLFormElement) {
-        const handler = (e: Event) => this.submitHandler(e, formToSubmit);
-        this.SubmitHandlerAttachments.push({
-            target: target,
-            form: formToSubmit,
-            handler: handler
-        });
-        if (target) target.addEventListener("click", handler);
-        formToSubmit.addEventListener("submit", handler);
+    // enterFields are inputs where pressing Enter is treated as a submit attempt. Pseudo forms
+    // (fields outside any real form) never fire a submit event, and pages whose scripts cancel the
+    // default Enter action don't either, so Enter in a login field is the only signal for them.
+    public addSubmitHandler(
+        target: HTMLElement,
+        formToSubmit: HTMLFormElement,
+        enterFields: HTMLElement[] = []
+    ) {
+        // Rescans re-attach handlers to the same targets; don't stack duplicate listeners.
+        let attachment = this.SubmitHandlerAttachments.find(
+            a => a.target === target && a.form === formToSubmit
+        );
+        if (!attachment) {
+            const handler = (e: Event) => this.submitHandler(e, formToSubmit);
+            const keyHandler = (e: KeyboardEvent) => {
+                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                this.submitHandler(e, formToSubmit);
+            };
+            attachment = {
+                target: target,
+                form: formToSubmit,
+                handler: handler,
+                enterFields: [],
+                keyHandler: keyHandler
+            };
+            this.SubmitHandlerAttachments.push(attachment);
+            if (target) target.addEventListener("click", handler);
+            formToSubmit.addEventListener("submit", handler);
+        }
+
+        // A rescan may find Enter fields that were not there before; attach only the new ones.
+        for (const field of new Set(enterFields)) {
+            if (!field || attachment.enterFields.includes(field)) continue;
+            attachment.enterFields.push(field);
+            field.addEventListener("keydown", attachment.keyHandler);
+        }
     }
 
     public removeAllSubmitHandlers() {
@@ -42,6 +78,9 @@ export class FormSaving {
                 attachment.target.removeEventListener("click", attachment.handler);
             }
             attachment.form.removeEventListener("submit", attachment.handler);
+            attachment.enterFields.forEach(field =>
+                field.removeEventListener("keydown", attachment.keyHandler)
+            );
         });
         this.SubmitHandlerAttachments = [];
     }
@@ -58,10 +97,20 @@ export class FormSaving {
     private submitHandler(_e: Event, form: HTMLFormElement) {
         this.Logger.debug("submitHandler called");
 
-        // Until the next time we have searched for forms in this page,
-        // don't respond to any form submission related events
-        this.removeAllSubmitHandlers();
+        // The click and the submit event for one attempt both reach here; only evaluate the first.
+        const now = Date.now();
+        if (
+            this.lastHandledSubmit &&
+            this.lastHandledSubmit.form === form &&
+            now - this.lastHandledSubmit.time < DUPLICATE_SUBMIT_WINDOW_MS
+        ) {
+            this.Logger.debug("ignoring duplicate submit event for the same form");
+            return;
+        }
+        this.lastHandledSubmit = { form, time: now };
 
+        // Handlers stay attached so that a further attempt on this page (e.g. after a wrong
+        // password) is also evaluated.
         const doc = form.ownerDocument;
         const url = new URL(doc.URL);
         url.hostname = punycode.toUnicode(url.hostname);
@@ -86,6 +135,7 @@ export class FormSaving {
             return;
         }
         const usernameIndex = scanResult.actualUsernameIndex;
+        const usernameField = usernameIndex >= 0 ? scanResult.otherFields[usernameIndex] : null;
         const passwords = scanResult.pwFields;
         const otherFields = scanResult.otherFields;
 
@@ -95,7 +145,11 @@ export class FormSaving {
             let twoPasswordsMatchIndex = -1;
             for (let i = 0; i < passwords.length && twoPasswordsMatchIndex == -1; i++) {
                 for (let j = i + 1; j < passwords.length && twoPasswordsMatchIndex == -1; j++) {
-                    if (passwords[j].field.value == passwords[i].field.value) {
+                    // Identical masked values are placeholders, not a matching pair of passwords.
+                    if (
+                        passwords[j].field.value == passwords[i].field.value &&
+                        !isMaskedValue(passwords[j].field.value)
+                    ) {
                         twoPasswordsMatchIndex = j;
                     }
                 }
@@ -149,7 +203,11 @@ export class FormSaving {
         // we have also determined whether this form fill is likely to
         // be a new registration form or password change form
 
-        const nonEmptyPasswordFields = this.removeEmptyFields(passwordFields);
+        // A password the site replaced with mask characters is not a real password, so it is
+        // treated as empty here. Only password fields are affected.
+        const nonEmptyPasswordFields = this.removeEmptyFields(passwordFields).filter(
+            f => !isMaskedValue(f.field.value)
+        );
         const nonEmptyOtherFields = this.removeEmptyFields(otherFields);
 
         // Find the first filled password that is not being submitted or has a changed value
@@ -167,8 +225,9 @@ export class FormSaving {
         if (differentPassword || differentOther) {
             const submittedData = {
                 url: url.href,
+                // The username index is into otherFields, which still holds the empty fields.
                 fields: Field.combineDomFieldLists(
-                    usernameIndex,
+                    nonEmptyOtherFields.indexOf(usernameField),
                     nonEmptyOtherFields.map(f => f.field),
                     nonEmptyPasswordFields.map(f => f.field)
                 ),
@@ -178,11 +237,26 @@ export class FormSaving {
             };
 
             this.myPort.postMessage({ submittedData } as AddonMessage);
+        } else {
+            // Kee's own filled credentials were submitted unchanged. Only the username is sent: the
+            // background uses it to withdraw an earlier offer for the same login.
+            const username = nonEmptyOtherFields.find(f => f.field.type === "text")?.field.value;
+            this.myPort.postMessage({
+                filledLoginSubmitted: { url: url.href, username }
+            } as AddonMessage);
         }
     }
 
     private removeEmptyFields(fields: MatchedField[]) {
         return fields.filter(f => f.field.value || f.field.type === "boolean");
+    }
+
+    private isMaskedPasswordElement(element: HTMLInputElement | HTMLSelectElement) {
+        return (
+            element instanceof HTMLInputElement &&
+            element.type === "password" &&
+            isMaskedValue(element.value)
+        );
     }
 
     private hasFieldBeenModified(
@@ -193,6 +267,11 @@ export class FormSaving {
             const submittedField = newlySubmittedFields.find(
                 f => filledField.DOMelement == f.DOMelement
             );
+
+            // A filled password that the site has since masked is not a user change.
+            if (!submittedField && this.isMaskedPasswordElement(filledField.DOMelement)) {
+                return false;
+            }
 
             // If we haven't submitted the same DOM element we filled in
             if (!submittedField) return true;

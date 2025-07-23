@@ -1,0 +1,52 @@
+[
+  {
+    "db": {
+      "name": "Personal",
+      "fileName": "personal.kdbx",
+      "iconImageData": "iVBORw0KGgo=",
+      "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC1wZXJzb25hbA==", "iconImageData": "", "path": "Personal" },
+      "active": true
+    },
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC1wZXJzb25hbA==", "iconImageData": "", "path": "Personal" },
+    "iconImageData": "",
+    "alwaysAutoFill": false,
+    "alwaysAutoSubmit": false,
+    "neverAutoFill": false,
+    "neverAutoSubmit": false,
+    "priority": 0,
+    "uRLs": ["https://login.example.com/"],
+    "matchAccuracy": 40,
+    "hTTPRealm": "",
+    "uniqueID": "djEtZW50cnktcGVyc29uYWw=",
+    "title": "Personal login",
+    "formFieldList": [
+      { "displayName": "KeePass username", "name": "user", "value": "alice", "id": "username", "type": "FFTusername", "page": 1 },
+      { "displayName": "KeePass password", "name": "pass", "value": "personal-pass", "id": "password", "type": "FFTpassword", "page": 1 }
+    ]
+  },
+  {
+    "db": {
+      "name": "Work",
+      "fileName": "work.kdbx",
+      "iconImageData": "iVBORw0KGgo=",
+      "root": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC13b3Jr", "iconImageData": "", "path": "Work" },
+      "active": true
+    },
+    "parent": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC13b3Jr", "iconImageData": "", "path": "Work" },
+    "iconImageData": "",
+    "alwaysAutoFill": false,
+    "alwaysAutoSubmit": false,
+    "neverAutoFill": false,
+    "neverAutoSubmit": false,
+    "priority": 0,
+    "uRLs": ["https://login.example.com/"],
+    "matchAccuracy": 40,
+    "hTTPRealm": "",
+    "uniqueID": "djEtZW50cnktd29yaw==",
+    "title": "Work login",
+    "formFieldList": [
+      { "displayName": "KeePass username", "name": "user", "value": "bob", "id": "username", "type": "FFTusername", "page": 1 },
+      { "displayName": "KeePass password", "name": "pass", "value": "work-pass", "id": "password", "type": "FFTpassword", "page": 1 }
+    ]
+  }
+]

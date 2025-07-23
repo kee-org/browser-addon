@@ -13,6 +13,8 @@ import { configManager } from "../common/ConfigManager";
 import BackgroundStore from "~/store/BackgroundStore";
 import { accountManager } from "./AccountManager";
 import { kee } from "./KF";
+import { configSyncManager } from "./ConfigSyncManager";
+import { classifyAuthFailure } from "./kprpcAuthErrors";
 
 /*
 kprpcClient.js provides functionality for
@@ -56,6 +58,9 @@ export class kprpcClient {
     private nextRequestId: number;
     private clientVersion: number[];
     private srpClientInternals: SRPc;
+    // How the current WebSocket session is authenticating; some server errors mean different
+    // things during SRP pairing than during the stored key challenge
+    private setupMethod: "srp" | "key" | null = null;
     private secretKey;
     private websocketSessionManager: WebsocketSessionManager;
     private eventSessionManager: EventSessionManager;
@@ -238,8 +243,10 @@ export class kprpcClient {
     // that are shared at the moment (e.g. secret key + authenticated status)
     // and notify Kee Vault that it can try to connect now (if applicable)
     onWebsocketSessionClosed() {
+        configSyncManager.resetIfSource(SessionType.Websocket);
         this.srpClientInternals = null;
         this.secretKey = null;
+        this.setupMethod = null;
 
         if (!this.eventSessionManager.isActive()) {
             kee._pauseKee();
@@ -250,6 +257,7 @@ export class kprpcClient {
     }
 
     onEventSessionClosed() {
+        configSyncManager.resetIfSource(SessionType.Event);
         if (!this.websocketSessionManager.isActive()) {
             kee._pauseKee();
         } else {
@@ -296,6 +304,16 @@ export class kprpcClient {
                             $STRF("further_info_may_follow", extra)
                         );
                         this.store.updateLatestConnectionError("INVALID_MESSAGE");
+                    } else if (
+                        data.error.code == "AUTH_FAILED" &&
+                        classifyAuthFailure(data.error.messageParams).reason === "NOT_AUTHORISED"
+                    ) {
+                        // We sent a request before the connection was authorised. The stored key is
+                        // still fine so we just let the connection be re-established and authorised.
+                        KeeLog.warn(
+                            "KeePassRPC rejected a request because the connection is not yet authorised. Reconnecting."
+                        );
+                        this.store.updateLatestConnectionError("AUTH_NOT_AUTHORISED");
                     } else if (data.error.code == "AUTH_RESTART") {
                         KeeLog.error(
                             $STR("conn_setup_restart") +
@@ -351,15 +369,7 @@ export class kprpcClient {
                     break;
                 }
                 case "AUTH_FAILED": {
-                    KeeLog.warn(
-                        $STR("conn_setup_failed") + " " + $STRF("further_info_may_follow", extra)
-                    );
-                    this.store.updateLatestConnectionError("AUTH_FAILED");
-                    this.showConnectionMessage(
-                        $STR("conn_setup_failed") + " " + $STR("conn_setup_retype_password")
-                    );
-                    // There may be a stored key that has become corrupt through a change of security level, etc.
-                    this.removeStoredKey(this.getUsername(this.getSecurityLevel()));
+                    this.handleSetupAuthFailed(data.error.messageParams, extra);
                     break;
                 }
                 case "AUTH_RESTART": {
@@ -374,6 +384,15 @@ export class kprpcClient {
                     break;
                 }
                 case "AUTH_EXPIRED": {
+                    if (this.setupMethod === "srp") {
+                        // The pairing password shown by KeePass was not entered in time
+                        KeeLog.warn($STR("conn_setup_pairing_expired"));
+                        this.store.updateLatestConnectionError("AUTH_PAIRING_EXPIRED");
+                        this.showConnectionMessage(
+                            $STR("conn_setup_pairing_expired") + " " + $STR("conn_setup_retype_password")
+                        );
+                        break;
+                    }
                     KeeLog.warn($STRF("conn_setup_expired", extra));
                     this.store.updateLatestConnectionError("AUTH_EXPIRED");
                     this.removeStoredKey(this.getUsername(this.getSecurityLevel()));
@@ -491,6 +510,81 @@ export class kprpcClient {
         }
     }
 
+    // KeePassRPC uses AUTH_FAILED for several unrelated problems; tell the user which one it was
+    handleSetupAuthFailed(messageParams: unknown, extra: string[]) {
+        const failure = classifyAuthFailure(messageParams);
+        const furtherInfo = $STRF("further_info_may_follow", extra);
+        switch (failure.reason) {
+            case "THROTTLED": {
+                const seconds = failure.retryAfterSeconds.toString();
+                KeeLog.warn($STRF("conn_setup_throttled", [seconds]) + " " + furtherInfo);
+                this.store.updateLatestConnectionError("AUTH_THROTTLED");
+                this.showConnectionMessage($STRF("conn_setup_throttled", [seconds]));
+                // Retrying sooner would just be refused again. No stored key is involved in SRP
+                // pairing so there is nothing to remove.
+                this.websocketSessionManager.connectionProhibitedUntil = new Date(
+                    Date.now() + failure.retryAfterSeconds * 1000
+                );
+                return;
+            }
+            case "STORED_KEY_NOT_FOUND":
+            case "USERNAME_MISMATCH": {
+                KeeLog.warn($STR("conn_setup_stored_key_unknown") + " " + furtherInfo);
+                this.store.updateLatestConnectionError(
+                    failure.reason === "STORED_KEY_NOT_FOUND"
+                        ? "AUTH_STORED_KEY_NOT_FOUND"
+                        : "AUTH_USERNAME_MISMATCH"
+                );
+                this.showConnectionMessage(
+                    $STR("conn_setup_stored_key_unknown") + " " + $STR("conn_setup_retype_password")
+                );
+                this.removeStoredKey(this.getUsername(this.getSecurityLevel()));
+                return;
+            }
+            case "KEYS_MISMATCH": {
+                if (this.setupMethod === "srp") {
+                    KeeLog.warn($STR("conn_setup_password_incorrect") + " " + furtherInfo);
+                    this.store.updateLatestConnectionError("AUTH_PASSWORD_INCORRECT");
+                    this.showConnectionMessage(
+                        $STR("conn_setup_password_incorrect") + " " + $STR("conn_setup_retype_password")
+                    );
+                    return;
+                }
+                KeeLog.warn($STR("conn_setup_stored_key_rejected") + " " + furtherInfo);
+                this.store.updateLatestConnectionError("AUTH_STORED_KEY_REJECTED");
+                this.showConnectionMessage(
+                    $STR("conn_setup_stored_key_rejected") + " " + $STR("conn_setup_retype_password")
+                );
+                this.removeStoredKey(this.getUsername(this.getSecurityLevel()));
+                return;
+            }
+            case "CHALLENGE_NOT_STARTED":
+            case "NOT_AUTHORISED": {
+                // A transient protocol mix-up. The stored key is still valid and the connection
+                // will be retried automatically so there is nothing for the user to do.
+                KeeLog.warn(
+                    "KeePassRPC rejected the authorisation attempt. It will be retried. " + furtherInfo
+                );
+                this.store.updateLatestConnectionError(
+                    failure.reason === "CHALLENGE_NOT_STARTED"
+                        ? "AUTH_CHALLENGE_NOT_STARTED"
+                        : "AUTH_NOT_AUTHORISED"
+                );
+                return;
+            }
+            default: {
+                // An older KeePassRPC (or one sending a reason we do not recognise yet)
+                KeeLog.warn($STR("conn_setup_failed") + " " + furtherInfo);
+                this.store.updateLatestConnectionError("AUTH_FAILED");
+                this.showConnectionMessage(
+                    $STR("conn_setup_failed") + " " + $STR("conn_setup_retype_password")
+                );
+                // There may be a stored key that has become corrupt through a change of security level, etc.
+                this.removeStoredKey(this.getUsername(this.getSecurityLevel()));
+            }
+        }
+    }
+
     sendWebsocketsError(errCode, errParams) {
         const data2server = {
             protocol: "setup",
@@ -506,7 +600,7 @@ export class kprpcClient {
         this.websocketSessionManager.sendMessage(JSON.stringify(data2server));
     }
 
-    serverHasRequiredFeatures(features) {
+    serverHasRequiredFeatures(features, required: string[] = FeatureFlags.required) {
         // Versions of KeePassRPC <= 1.6.x will reject connections (send an "error" property) from
         // Kee clients that are too new (like this one). For >= 1.7 it will only do so if it also
         // decides that this client does not support features essential for it to function.
@@ -514,7 +608,7 @@ export class kprpcClient {
         // sent back on the server's first handshake response and reject if the server is missing features we need.
         if (
             !features ||
-            !FeatureFlags.required.every(function (feature) {
+            !required.every(function (feature) {
                 return features.indexOf(feature) !== -1;
             })
         ) {
@@ -705,7 +799,10 @@ export class kprpcClient {
             sessionManager instanceof EventSessionManager
                 ? SessionType.Event
                 : SessionType.Websocket;
-        if ("result" in obj && obj.result !== false) {
+        // A false result is a valid answer from boolean-returning methods, so it is handled here
+        // like any other result. An error response that also carries a false result keeps going
+        // to the error branch below, as it always has.
+        if ("result" in obj && (obj.result !== false || !("error" in obj))) {
             // A null result indicates something went wrong with the request to KPRPC but it could
             // be as simple as the user not being logged in to any databases. To ensure that all
             // expected responses from different servers are seen and that all callbacks get unregistered,
@@ -796,7 +893,7 @@ export class kprpcClient {
         // via new feature flags anyway, we will be fine for the reasonably foreseeable future.
         // Therefore the messages displayed to the user may not make complete sense - which
         // is better than requiring translation of text that should not be rendered
-        if (!this.serverHasRequiredFeatures(features)) {
+        if (!this.serverHasRequiredFeatures(features, FeatureFlags.requiredEventSession)) {
             KeeLog.error(
                 "eventSession: " +
                 $STRF("conn_setup_server_features_missing", [
@@ -846,12 +943,14 @@ export class kprpcClient {
 
             if (storedKey) {
                 // send a setup message asking to mutally authenticate using the shared key
+                this.setupMethod = "key";
                 setupKey = {
                     username: username,
                     securityLevel: securityLevel
                 };
             } else {
                 // start the SRP authentication procedure
+                this.setupMethod = "srp";
                 this.srpClientInternals = new SRPc();
                 this.srpClientInternals.setup(username);
                 setupSRP = {

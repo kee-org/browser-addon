@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insert target | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><a href="index.html">Kee test site index</a></nav>
+<main>
+<h1>Insert a generated password</h1>
+<p>Right-click a field, then open the password generator from the Kee menu and press Insert. The
+generated password goes into the field that was right-clicked. Nothing is filled by Kee on this page.</p>
+<form id="insert-form" action="welcome.html" method="get" onsubmit="return false">
+    <label>Username <input id="username" name="username" type="text" autocomplete="username"></label>
+    <label>Password <input id="password" name="password" type="password" autocomplete="new-password" passwordrules="required: lower; required: digit; allowed: [-_]; minlength: 12; maxlength: 16;"></label>
+    <label>Note <input id="note" name="note" type="text"></label>
+    <label>Read only <input id="readonly" name="readonly" type="text" readonly value=""></label>
+    <label>Disabled <input id="disabled" name="disabled" type="text" disabled></label>
+    <label>Number <input id="number" name="number" type="number"></label>
+    <p id="input-events">Input events on the note field: <span id="input-event-count">0</span></p>
+</form>
+<p>Shadow DOM field (inside an open shadow root):</p>
+<insert-shadow-field id="shadow-host"></insert-shadow-field>
+</main>
+<script>
+// Counts the input events on the note field. With ?controlled=1 the note field is a controlled
+// input like the ones React and Vue build: its value property is replaced on the instance, and the
+// instance setter keeps its own copy, which is refreshed from the DOM on each input event.
+var note = document.getElementById("note");
+var inputEventCount = 0;
+note.addEventListener("input", function () { inputEventCount++; document.getElementById("input-event-count").textContent = String(inputEventCount); });
+
+if (new URLSearchParams(window.location.search).get("controlled") === "1") {
+    var nativeGet = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").get;
+    var ownCopy = "";
+    Object.defineProperty(note, "value", {
+        configurable: true,
+        get: function () { return ownCopy; },
+        set: function (v) { ownCopy = "controlled:" + v; }
+    });
+    note.addEventListener("input", function () { ownCopy = nativeGet.call(note); });
+}
+
+class InsertShadowField extends HTMLElement {
+    connectedCallback() {
+        if (this.shadowRoot) return;
+        var root = this.attachShadow({ mode: "open" });
+        root.innerHTML = '<label>Shadow field <input id="shadow-field" type="text" autocomplete="off"></label>';
+    }
+}
+customElements.define("insert-shadow-field", InsertShadowField);
+</script>
+</body>
+</html>

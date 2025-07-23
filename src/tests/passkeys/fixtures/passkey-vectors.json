@@ -1,0 +1,82 @@
+{
+  "schema": "kee.passkey-vectors/1",
+  "generatedBy": "scripts/generatePasskeyVectors.ts",
+  "regenerate": "npx tsx scripts/generatePasskeyVectors.ts --force",
+  "copiedTo": "KeePassRPCTest/fixtures/passkey-vectors.json (by the server worker)",
+  "description": "Fixed WebAuthn ES256 vectors. Byte values are lowercase hex; strings are JSON strings; challenge is base64url. Every field except signatureDer is a pure function of the inputs in this generator. signatureDer is ECDSA with a random nonce, so it changes on each --force run; verify it, do not compare it.",
+  "key": {
+    "curve": "P-256",
+    "note": "Public test key. The private scalar is test data and must not be used outside tests.",
+    "d": "6b1f363a4b6d7a0f5c1ff3998647e4a61f2ac6bb6841fd81e358fb038cf072cb",
+    "x": "f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c",
+    "y": "58057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+    "spkiDer": "3059301306072a8648ce3d020106082a8648ce3d03010703420004f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c58057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+    "coseKey": "a5010203262001215820f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c22582058057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4"
+  },
+  "vectors": [
+    {
+      "name": "assertion-login-example",
+      "op": "get",
+      "rpId": "example.com",
+      "origin": "https://login.example.com",
+      "challenge": "FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI",
+      "flagsByte": 25,
+      "signCount": 0,
+      "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI\",\"origin\":\"https://login.example.com\",\"crossOrigin\":false}",
+      "clientDataHash": "cc5c53cbfaacefd9c14c1823bfcc553acb168cdcc555da3f62c4e46824593109",
+      "authenticatorData": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19471900000000",
+      "signedData": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19471900000000cc5c53cbfaacefd9c14c1823bfcc553acb168cdcc555da3f62c4e46824593109",
+      "signatureDer": "3046022100bda7d24df6046ef3553ed7cced45cf5e0c82e9dd4bf704574bc7ccfd26ffb98c022100b5e76179841f92b92c09196f425f35a7f5a1923ed444b9e2b9c04f3e473507c4",
+      "verifiesWith": "node:crypto verify, sha256, dsaEncoding der, public key from key.spkiDer"
+    },
+    {
+      "name": "assertion-no-backup-flags",
+      "op": "get",
+      "rpId": "example.com",
+      "origin": "https://example.com",
+      "challenge": "FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI",
+      "flagsByte": 1,
+      "signCount": 0,
+      "clientDataJSON": "{\"type\":\"webauthn.get\",\"challenge\":\"FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI\",\"origin\":\"https://example.com\",\"crossOrigin\":false}",
+      "clientDataHash": "e82612f167a753911c61a900efa3f39a367ae2d067cf88842f13ab73b7315f21",
+      "authenticatorData": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19470100000000",
+      "signedData": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19470100000000e82612f167a753911c61a900efa3f39a367ae2d067cf88842f13ab73b7315f21",
+      "signatureDer": "3045022035617f082096d7b36e4f474f844e275f1c4abe6a006757815ef3c3250d21deb70221009416dee8876885cd1b7263488a43072f3cafad911e22aafcb1edc1c4346bf942",
+      "verifiesWith": "node:crypto verify, sha256, dsaEncoding der, public key from key.spkiDer"
+    },
+    {
+      "name": "create-example",
+      "op": "create",
+      "rpId": "example.com",
+      "origin": "https://login.example.com",
+      "challenge": "FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI",
+      "flagsByte": 89,
+      "signCount": 0,
+      "clientDataJSON": "{\"type\":\"webauthn.create\",\"challenge\":\"FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI\",\"origin\":\"https://login.example.com\",\"crossOrigin\":false}",
+      "clientDataHash": "ee3f02e0373f5db521bbe131832ad61ed329b8f75ee63ab25e64ed332762a453",
+      "authenticatorData": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19475900000000000000000000000000000000000000000020a022b854d10954ba967161447a24140fcff8657f96ba7afcc8caf385ab6972ada5010203262001215820f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c22582058057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+      "signedData": "",
+      "credentialId": "a022b854d10954ba967161447a24140fcff8657f96ba7afcc8caf385ab6972ad",
+      "coseKey": "a5010203262001215820f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c22582058057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+      "attestationObject": "a363666d74646e6f6e656761747453746d74a068617574684461746158a4a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19475900000000000000000000000000000000000000000020a022b854d10954ba967161447a24140fcff8657f96ba7afcc8caf385ab6972ada5010203262001215820f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c22582058057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+      "publicKeyDer": "3059301306072a8648ce3d020106082a8648ce3d03010703420004f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c58057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4"
+    },
+    {
+      "name": "create-localhost-port",
+      "op": "create",
+      "rpId": "localhost",
+      "origin": "http://localhost:3000",
+      "challenge": "FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI",
+      "flagsByte": 89,
+      "signCount": 0,
+      "clientDataJSON": "{\"type\":\"webauthn.create\",\"challenge\":\"FyxvmpMNFvzvTRzhJF_XqM93eyQY-DcC4Pq_bD4AetI\",\"origin\":\"http://localhost:3000\",\"crossOrigin\":false}",
+      "clientDataHash": "b6c21e8c1ab58f66def2726a381f1c0c5788cbc6d6ae8e187f3187fbd2bdacfb",
+      "authenticatorData": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d97635900000000000000000000000000000000000000000020a022b854d10954ba967161447a24140fcff8657f96ba7afcc8caf385ab6972ada5010203262001215820f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c22582058057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+      "signedData": "",
+      "credentialId": "a022b854d10954ba967161447a24140fcff8657f96ba7afcc8caf385ab6972ad",
+      "coseKey": "a5010203262001215820f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c22582058057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+      "attestationObject": "a363666d74646e6f6e656761747453746d74a068617574684461746158a449960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d97635900000000000000000000000000000000000000000020a022b854d10954ba967161447a24140fcff8657f96ba7afcc8caf385ab6972ada5010203262001215820f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c22582058057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4",
+      "publicKeyDer": "3059301306072a8648ce3d020106082a8648ce3d03010703420004f5de465f03a75286f5d01c97c0fc66a45cf4a30ad3aa8a5452a0b92a7df9721c58057d65d9ca299a7739440de01b9106537070676856a4b20285cd559d4742a4"
+    }
+  ]
+}

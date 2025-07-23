@@ -1,0 +1,46 @@
+[
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Personal login",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDE=", "valuePath": "UserName", "resolvedValue": "alice", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDE=", "valuePath": "Password", "resolvedValue": "personal-pass", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktcGVyc29uYWwtMDAx",
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDE=", "icon": { "index": "49" }, "path": "Personal" },
+    "icon": { "refId": "AB12" },
+    "db": { "name": "Personal", "fileName": "personal.kdbx", "icon": null, "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDE=", "icon": { "index": "49" }, "path": "Personal" }, "active": true },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Work login",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDI=", "valuePath": "UserName", "resolvedValue": "bob", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] },
+      { "uuid": "cGFzcy1maWVsZC0wMDI=", "valuePath": "Password", "resolvedValue": "work-pass", "page": 1, "type": "Password", "matcherConfigs": [{ "matcherType": "PasswordDefaultHeuristic" }] }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktd29yay0wMDE=",
+    "parent": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC0wMDI=", "icon": { "index": "49" }, "path": "Work" },
+    "icon": { "index": "49" },
+    "db": { "name": "Work", "fileName": "work.kdbx", "icon": null, "root": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC0wMDI=", "icon": { "index": "49" }, "path": "Work" }, "active": false },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  },
+  {
+    "urls": ["https://login.example.com/"],
+    "title": "Work custom icon login",
+    "fields": [
+      { "uuid": "dXNlci1maWVsZC0wMDM=", "valuePath": "UserName", "resolvedValue": "carol", "page": 1, "type": "Text", "matcherConfigs": [{ "matcherType": "UsernameDefaultHeuristic" }] }
+    ],
+    "behaviour": "Default",
+    "uniqueID": "ZW50cnktd29yay0wMDI=",
+    "parent": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC0wMDI=", "icon": { "index": "49" }, "path": "Work" },
+    "icon": { "refId": "EF56" },
+    "db": { "name": "Work", "fileName": "work.kdbx", "icon": null, "root": { "title": "Work", "uniqueID": "cm9vdC1ncm91cC0wMDI=", "icon": { "index": "49" }, "path": "Work" }, "active": false },
+    "matchAccuracy": 50,
+    "authenticationMethods": ["password"]
+  }
+]

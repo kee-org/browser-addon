@@ -1,0 +1,53 @@
+[
+  {
+    "db": {
+      "name": "Personal",
+      "fileName": "personal.kdbx",
+      "iconImageData": "iVBORw0KGgo=",
+      "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "iconImageData": "", "path": "Personal" },
+      "active": true
+    },
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "iconImageData": "", "path": "Personal" },
+    "iconImageData": "",
+    "alwaysAutoFill": false,
+    "alwaysAutoSubmit": false,
+    "neverAutoFill": false,
+    "neverAutoSubmit": false,
+    "priority": 0,
+    "uRLs": ["https://login.example.com/"],
+    "matchAccuracy": 40,
+    "hTTPRealm": "",
+    "uniqueID": "djEtZW50cnktMDAx",
+    "title": "Example login",
+    "formFieldList": [
+      { "displayName": "KeePass username", "name": "user", "value": "alice", "id": "username", "type": "FFTusername", "page": 1 },
+      { "displayName": "KeePass password", "name": "pass", "value": "correct horse", "id": "password", "type": "FFTpassword", "page": 1 },
+      { "displayName": "PIN", "name": "pin", "value": "9999", "type": "FFTtext", "page": 1 }
+    ]
+  },
+  {
+    "db": {
+      "name": "Personal",
+      "fileName": "personal.kdbx",
+      "iconImageData": "iVBORw0KGgo=",
+      "root": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "iconImageData": "", "path": "Personal" },
+      "active": true
+    },
+    "parent": { "title": "Personal", "uniqueID": "cm9vdC1ncm91cC0wMDAx", "iconImageData": "", "path": "Personal" },
+    "iconImageData": "",
+    "alwaysAutoFill": true,
+    "alwaysAutoSubmit": false,
+    "neverAutoFill": false,
+    "neverAutoSubmit": true,
+    "priority": 0,
+    "uRLs": ["https://login.example.com/"],
+    "matchAccuracy": 40,
+    "hTTPRealm": "",
+    "uniqueID": "djEtZW50cnktMDAy",
+    "title": "Second login",
+    "formFieldList": [
+      { "displayName": "KeePass username", "name": "user", "value": "bob", "id": "username", "type": "FFTusername", "page": 1 },
+      { "displayName": "KeePass password", "name": "pass", "value": "b0b-pass", "id": "password", "type": "FFTpassword", "page": 1 }
+    ]
+  }
+]

@@ -1,0 +1,7 @@
+/*
+  Vuetify 4 places all of its styles in CSS cascade layers and unlayered CSS always
+  takes priority over layered CSS. This reset must therefore be in a layer that is
+  declared before Vuetify's layers, otherwise it overrides Vuetify's component styles
+  (e.g. button background colours and text transforms, input borders).
+*/
+@import "@unocss/reset/tailwind.css" layer(kee-reset);

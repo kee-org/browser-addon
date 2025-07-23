@@ -1,12 +1,19 @@
 import { SearchConfig } from "./model/SearchConfig";
 import { EntrySummary } from "./model/EntrySummary";
 import { resolveConfig, tokenise, calculateMatchScore } from "./SearchUtils";
+import { ExpiredEntriesMode, isHiddenByExpiry } from "./expiry";
 
 export class SearcherMatchedOnly {
     private searchConfig: SearchConfig;
-    constructor(private matchedEntrySummaries: EntrySummary[]) {
+    // Expired entries are left out in "hide" mode. The default ("remind") keeps them all.
+    constructor(matchedEntrySummaries: EntrySummary[], expiredEntriesMode?: ExpiredEntriesMode) {
         this.searchConfig = resolveConfig({ version: 1 });
+        const now = Date.now();
+        this.matchedEntrySummaries = matchedEntrySummaries?.filter(
+            e => !isHiddenByExpiry(e, expiredEntriesMode, now)
+        );
     }
+    private matchedEntrySummaries: EntrySummary[];
 
     private filterExistingResults(entrySummaries: EntrySummary[], keywords: string[]) {
         return entrySummaries.filter(entrySummary =>

@@ -1,6 +1,7 @@
 import { Config } from "../common/config";
 import { configManager } from "../common/ConfigManager";
 import { KeeLog } from "../common/Logger";
+import { SessionType } from "../common/SessionType";
 import { deepEqual } from "../common/utils";
 import { kee } from "./KF";
 
@@ -8,6 +9,10 @@ class ConfigSyncManager {
     private static instance: ConfigSyncManager;
     private lastKnownSynced: { settings: Partial<Config>; version: number };
     private enabled = false;
+    // The session type that provided the settings we are currently synced with. The event and
+    // WebSocket sessions may be connected to different vaults so lastKnownSynced is only
+    // meaningful for one source at a time.
+    private source: SessionType | null = null;
 
     private constructor() {
         // private constructor to prevent direct instantiation
@@ -20,10 +25,27 @@ class ConfigSyncManager {
         return ConfigSyncManager.instance;
       }
 
-    public updateFromRemoteConfig(config: { settings: Partial<Config>; version: number }) {
+    public updateFromRemoteConfig(
+        config: { settings: Partial<Config>; version: number },
+        source: SessionType
+    ) {
+        // A different source may be connected to a different vault so anything we
+        // cached about the previous one can't be trusted. reset() clears source too.
+        if (this.source !== source) {
+            this.reset();
+            this.source = source;
+        }
+
         // Will be falsy if a user is not logged in to a DB in Kee Vault
         // or an add-on or page update is required
         if (!config || !config.settings || !config.version) {
+            return;
+        }
+
+        // Kee Vault 2 sends { settings: {}, version: -1 } when it has nothing stored. There is
+        // nothing to apply, but syncing is supported so our settings will be sent on their next save.
+        if (config.version < 0) {
+            this.enabled = true;
             return;
         }
 
@@ -101,6 +123,17 @@ class ConfigSyncManager {
     public reset() {
         this.enabled = false;
         this.lastKnownSynced = null;
+        this.source = null;
+    }
+
+    public resetIfSource(type: SessionType) {
+        if (this.source === type) {
+            this.reset();
+        }
+    }
+
+    public currentSource(): SessionType | null {
+        return this.source;
     }
 }
 

@@ -4,15 +4,21 @@ import type { VaultMessage } from "../common/VaultMessage";
 import { SessionType } from "../common/SessionType";
 import { PasswordProfile } from "../common/model/PasswordProfile";
 import { KeeLog } from "../common/Logger";
+import type { Group } from "../common/model/Group";
+import type { EntrySummary } from "../common/model/EntrySummary";
 import { configManager } from "../common/ConfigManager";
 import { Config } from "../common/config";
 import { WebsocketSessionManager } from "./WebsocketSession";
-import { DatabaseDto, EntryDto } from "../common/model/KPRPCDTOs";
+import { CustomPasswordProfile, DatabaseAndIconsDto2, DatabaseDto, DatabaseDto2, EntryDto, EntryDto2 } from "../common/model/KPRPCDTOs";
+import { FeatureFlags } from "../common/FeatureFlags";
+import { e2eEventSessionAdmitted, passkeySessionAdmitted } from "./passkeys/sessionGating";
 import { Database } from "../common/model/Database";
 import { Entry } from "../common/model/Entry";
 import { DatabaseSummary } from "../common/model/DatabaseSummary";
+import type { IconResolver } from "../common/model/Icon";
 import BackgroundStore from "../store/BackgroundStore";
 import { configSyncManager } from "./ConfigSyncManager";
+import { IconCache, convertWithIconRefresh } from "./IconCache";
 import { kee } from "./KF";
 
 /*
@@ -20,12 +26,77 @@ jsonrpcClient provides a JSON-RPC client and method proxies for
 communication between Kee and a KeePassRPC server.
 */
 
+// Event sessions wrap the database list as { dbs, config }; WebSocket sessions return it bare.
+function readDatabaseList(sessionResponse: { sessionType: SessionType; resultWrapper?: { result?: any } }): any[] {
+    const result = sessionResponse.resultWrapper?.result;
+    return sessionResponse.sessionType === SessionType.Event ? result.dbs : result;
+}
+
+// A generated password that has not been backed up yet. Kept until it is used or this time passes.
+const PENDING_BACKUP_MS = 10 * 60 * 1000;
+
+interface PendingBackup {
+    password: string;
+    sessionManager: ReturnType<kprpcClient["getSessionManagerByType"]>;
+    url: string;
+}
+
 export class jsonrpcClient {
     private kprpcClient: kprpcClient;
+
+    // Background-only icon data for v2 icon references. Rebuilt on every full refresh.
+    private iconCache = new IconCache();
+
+    // The only generated password waiting for its backup (back up on use). Never logged.
+    private pendingBackup: PendingBackup | null = null;
+    private pendingBackupTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(private store: BackgroundStore) {
         this.kprpcClient = new kprpcClient(store);
         this.kprpcClient.startWebsocketSessionManager();
+    }
+
+    // Converts a v2 response whose icon references are resolved from iconCache. A database that
+    // misses gets one AllIcons refresh (see convertWithIconRefresh).
+    private convertWithIcons<T>(
+        convert: (resolverFor: (dbFileName: string) => IconResolver) => T
+    ): Promise<T> {
+        return convertWithIconRefresh(
+            this.iconCache,
+            dbFileName => this.refreshIcons(dbFileName),
+            convert
+        );
+    }
+
+    // Merges one database's icon collection from AllIcons into the cache. Only v2 sessions have
+    // icon references, so nothing is requested from a v1 (Kee Vault) session.
+    private async refreshIcons(dbFileName: string): Promise<void> {
+        const db = this.store.state.KeePassDatabases.find(d => d.fileName === dbFileName);
+        if (!dbFileName || !db) return;
+        const sessionManager = this.kprpcClient.getSessionManagerByType(db.sessionType);
+        if (!sessionManager?.isDtoV2Mode()) return;
+        try {
+            const sessionResponses = await this.kprpcClient.request(
+                [sessionManager],
+                "AllIcons",
+                [dbFileName]
+            );
+            // A null result means the database has closed, which merge treats as no change.
+            this.iconCache.merge(dbFileName, sessionResponses?.[0]?.resultWrapper?.result ?? null);
+        } catch (ex) {
+            KeeLog.warn(`Could not fetch icons for a database: ${ex?.message}`);
+        }
+    }
+
+    private entryFromV2Result(result: EntryDto2): Promise<Entry> {
+        return this.convertWithIcons(resolverFor => {
+            const resolver = resolverFor(result.db.fileName);
+            return Entry.fromKPRPCEntryDTO2(
+                result,
+                DatabaseSummary.fromKPRPCDatabaseSummaryDTO2(result.db, resolver),
+                resolver
+            );
+        });
     }
 
     startEventSession(sessionId: string, features: string[], messageToWebPage) {
@@ -38,6 +109,21 @@ export class jsonrpcClient {
 
     eventSessionMessageFromPage(data: VaultMessage) {
         return this.kprpcClient.eventSessionMessageFromPage(data);
+    }
+
+    // Sessions that may serve passkey RPCs (SI-26, 15.2). Production admits only the WebSocket session that
+    // advertises the passkey feature. Event sessions are admitted only in e2e builds.
+    passkeySessions(): (WebsocketSessionManager | EventSessionManager)[] {
+        const websocket = this.kprpcClient.getSessionManagerByType(SessionType.Websocket);
+        const eventAllowed = e2eEventSessionAdmitted();
+        return this.kprpcClient
+            .getManagersForActiveSessions()
+            .filter(sm => passkeySessionAdmitted(sm.features(), sm === websocket, eventAllowed));
+    }
+
+    // One JSON-RPC call to one passkey-capable session. The caller passes the session object it was given (F-10).
+    sendPasskeyRpc(session: WebsocketSessionManager | EventSessionManager, method: string, params: unknown[]) {
+        return this.kprpcClient.request([session], method, params);
     }
 
     sessionManagerForFilename(dbFileName: string) {
@@ -136,30 +222,46 @@ export class jsonrpcClient {
         }
     }
 
+    // The DTO for a write to this session. An expiry is only sent to a server that advertises the
+    // expiry write flag (v1 payloads never carry one).
+    private writeDtoFor(entry: Entry, sessionManager: EventSessionManager | WebsocketSessionManager) {
+        if (!sessionManager.isDtoV2Mode()) return Entry.toKPRPCEntryDTO(entry);
+        return Entry.toKPRPCEntryDTO2(
+            entry,
+            FeatureFlags.serverSupportsEntryExpiryWrite(sessionManager.features())
+        );
+    }
+
     async addLogin(entry: Entry, parentUUID: string, dbFileName: string) {
-        const jslogin = Entry.toKPRPCEntryDTO(entry);
+        const sessionManager = this.sessionManagerForFilename(dbFileName);
+        const jslogin = this.writeDtoFor(entry, sessionManager);
         const sessionResponses = await this.kprpcClient.request(
-            [this.sessionManagerForFilename(dbFileName)],
-            "AddLogin",
+            [sessionManager],
+            sessionManager.isDtoV2Mode() ? "AddEntry" : "AddLogin",
             [jslogin, parentUUID, dbFileName]
         );
         const result = sessionResponses?.[0].resultWrapper?.result;
         if (result) {
-            const db = DatabaseSummary.fromKPRPCDatabaseSummaryDTO(result.db);
-            return Entry.fromKPRPCEntryDTO(result, db);
+            if (sessionManager.isDtoV2Mode()) {
+                return this.entryFromV2Result(result);
+            } else {
+                const db = DatabaseSummary.fromKPRPCDatabaseSummaryDTO(result.db);
+                return Entry.fromKPRPCEntryDTO(result, db);
+            }
         }
         return null;
     }
 
     async updateLogin(entry: Entry, oldLoginUUID: string, dbFileName: string) {
-        const jslogin = Entry.toKPRPCEntryDTO(entry);
         const sessionManager = this.sessionManagerForFilename(dbFileName);
+        const jslogin = this.writeDtoFor(entry, sessionManager);
+
         const urlMergeMode = sessionManager
             .features()
             .some(f => f === "KPRPC_FEATURE_ENTRY_URL_REPLACEMENT")
             ? 5
             : 2;
-        const sessionResponses = await this.kprpcClient.request([sessionManager], "UpdateLogin", [
+        const sessionResponses = await this.kprpcClient.request([sessionManager], sessionManager.isDtoV2Mode() ? "UpdateEntry" : "UpdateLogin", [
             jslogin,
             oldLoginUUID,
             urlMergeMode,
@@ -167,8 +269,12 @@ export class jsonrpcClient {
         ]);
         const result = sessionResponses?.[0].resultWrapper?.result;
         if (result) {
-            const db = DatabaseSummary.fromKPRPCDatabaseSummaryDTO(result.db);
-            return Entry.fromKPRPCEntryDTO(result, db);
+            if (sessionManager.isDtoV2Mode()) {
+                return this.entryFromV2Result(result);
+            } else {
+                const db = DatabaseSummary.fromKPRPCDatabaseSummaryDTO(result.db);
+                return Entry.fromKPRPCEntryDTO(result, db);
+            }
         }
         return null;
     }
@@ -232,7 +338,9 @@ export class jsonrpcClient {
             }
         }
 
-        const sessionResponses = await this.kprpcClient.request(sessionManagers, "FindLogins", [
+        const sessionManagersDtoV1 = sessionManagers.filter(sm => !sm.isDtoV2Mode());
+        const sessionManagersDtoV2 = sessionManagers.filter(sm => sm.isDtoV2Mode());
+        const sessionResponsesDtoV1 = sessionManagersDtoV1.length > 0 ? await this.kprpcClient.request(sessionManagersDtoV1, "FindLogins", [
             urls,
             null,
             httpRealm,
@@ -242,66 +350,176 @@ export class jsonrpcClient {
             dbFileName,
             freeText,
             username
-        ]);
+        ]) : [];
+        const sessionResponsesDtoV2 = sessionManagersDtoV2.length > 0 ? await this.kprpcClient.request(sessionManagersDtoV2, "FindEntries", [
+            urls,
+            false,
+            uuid,
+            dbFileName,
+            freeText,
+            username
+        ]) : [];
         const results: Entry[] = [];
-        for (const sessionResponse of sessionResponses) {
+        for (const sessionResponse of sessionResponsesDtoV1) {
             if (sessionResponse.resultWrapper?.result?.[0]) {
-                const db = DatabaseSummary.fromKPRPCDatabaseSummaryDTO(
-                    sessionResponse.resultWrapper.result[0].db
-                );
+                const firstDb = sessionResponse.resultWrapper.result[0].db;
                 results.push(
                     ...sessionResponse.resultWrapper.result.map((res: EntryDto) =>
-                        Entry.fromKPRPCEntryDTO(res, db)
+                        Entry.fromKPRPCFindResultDTO(res, firstDb)
                     )
                 );
             }
         }
+        const v2Results = await this.convertWithIcons(resolverFor => {
+            const entries: Entry[] = [];
+            for (const sessionResponse of sessionResponsesDtoV2) {
+                if (sessionResponse.resultWrapper?.result?.[0]) {
+                    const firstDb = sessionResponse.resultWrapper.result[0].db;
+                    entries.push(
+                        ...sessionResponse.resultWrapper.result.map((res: EntryDto2) =>
+                            Entry.fromKPRPCFindResultDTO2(res, firstDb, resolverFor)
+                        )
+                    );
+                }
+            }
+            return entries;
+        });
+        results.push(...v2Results);
         return results;
+    }
+
+    // Settings sync uses a single source at a time. The extension may be connected to a web vault
+    // (event session) and a desktop server (WebSocket session) at once, possibly for different
+    // vaults, so mixing both would corrupt the cached sync state. The event session wins when
+    // active, which preserves Kee Vault 1 behaviour. A WebSocket session is only used when its
+    // server advertises BROWSER_SETTINGS_SYNC; KeePassRPC never does so it never receives any
+    // settings sync calls.
+    settingsSyncSession(): EventSessionManager | WebsocketSessionManager | null {
+        const smEvent = this.kprpcClient.getSessionManagerByType(SessionType.Event);
+        if (smEvent?.isActive()) {
+            return smEvent;
+        }
+        const smWebsocket = this.kprpcClient.getSessionManagerByType(SessionType.Websocket);
+        if (smWebsocket?.isActive() && FeatureFlags.serverSupportsSettingsSync(smWebsocket.features())) {
+            return smWebsocket;
+        }
+        return null;
     }
 
     async getAllDatabases() {
         const activeSessions = this.kprpcClient.getManagersForActiveSessions();
+        const syncSession = this.settingsSyncSession();
 
-        const sessionResponses = await this.kprpcClient.request(
-            activeSessions,
+        const sessionManagersDtoV1 = activeSessions.filter(sm => !sm.isDtoV2Mode());
+        const sessionManagersDtoV2 = activeSessions.filter(sm => sm.isDtoV2Mode());
+        const sessionResponsesDtoV1 = sessionManagersDtoV1.length > 0 ? await this.kprpcClient.request(
+            sessionManagersDtoV1,
             "GetAllDatabases",
             null
-        );
+        ) : [];
+        const sessionResponsesDtoV2 = sessionManagersDtoV2.length > 0 ? await this.kprpcClient.request(
+            sessionManagersDtoV2,
+            "AllDatabasesAndIcons",
+            [false]
+        ) : [];
         const dbs: Database[] = [];
-        sessionResponses.sort(s => (s.sessionType === SessionType.Event ? -1 : 1));
-        for (const sessionResponse of sessionResponses) {
+        const sessionResponses = sessionResponsesDtoV1.map(sr => ({sr: sr, v: 1})).concat(sessionResponsesDtoV2.map(sr => ({sr: sr, v: 2})));
+        sessionResponses.sort(s => (s.sr.sessionType === SessionType.Event ? -1 : 1));
+
+        // Rebuild the icon cache from this refresh before converting any v2 database, so that
+        // icon references can be resolved. Each v2 result is { database, icons }.
+        const v2IconCollections = sessionResponses
+            .filter(s => s.v == 2 && s.sr.resultWrapper.result !== null)
+            .flatMap(s =>
+                (readDatabaseList(s.sr) as DatabaseAndIconsDto2[]).map(d => ({
+                    dbFileName: d.database?.fileName,
+                    icons: d.icons
+                }))
+            );
+        this.iconCache.rebuild(v2IconCollections);
+
+        for (const sessionResponseWrapper of sessionResponses) {
+            const sessionResponse = sessionResponseWrapper.sr;
             if (sessionResponse.resultWrapper.result !== null) {
-                const recievedDBs =
-                    sessionResponse.sessionType === SessionType.Event
-                        ? sessionResponse.resultWrapper.result.dbs
-                        : sessionResponse.resultWrapper.result;
-                for (const db of recievedDBs as Array<DatabaseDto>) {
-                    if (!db) {
-                        KeeLog.warn("Missing db for sessiontype: " + sessionResponse.sessionType);
-                    } else if (!dbs.find(d => d.fileName === db.fileName)) {
+                // The shape follows the session type: event sessions (Kee Vault) wrap the list as
+                // { dbs, config } for both DTO versions, WebSocket sessions (KeePassRPC) return the
+                // bare array.
+                const isEventResponse = sessionResponse.sessionType === SessionType.Event;
+                const recievedDBs = readDatabaseList(sessionResponse);
+                for (const item of recievedDBs as Array<DatabaseDto | DatabaseAndIconsDto2>) {
+                    const isV2 = sessionResponseWrapper.v == 2;
+                    const db = isV2 ? (item as DatabaseAndIconsDto2).database : (item as DatabaseDto);
+                    if (!dbs.find(d => d.fileName === db.fileName)) {
                         dbs.push(
-                            Database.fromKPRPCDatabaseDTO(
-                                db,
+                            isV2 ? Database.fromKPRPCDatabaseDTO2(
+                                db as DatabaseDto2,
+                                sessionResponse.sessionType,
+                                sessionResponse.features,
+                                this.iconCache.resolverFor(db.fileName)
+                            ) : Database.fromKPRPCDatabaseDTO(
+                                db as DatabaseDto,
                                 sessionResponse.sessionType,
                                 sessionResponse.features
                             )
                         );
                     } else {
-                        KeeLog.warn("Database with duplicate file name found. Ignoring.");
+                        KeeLog.info("Database with duplicate file name found. Ignoring.");
                     }
                 }
-                if (sessionResponse.sessionType === SessionType.Event) {
+                if (isEventResponse && syncSession instanceof EventSessionManager) {
+                    // The default { settings: {}, version: -1 } is ignored by ConfigSyncManager
                     configSyncManager.updateFromRemoteConfig(
-                        sessionResponse.resultWrapper.result.config
+                        sessionResponse.resultWrapper.result.config,
+                        SessionType.Event
                     );
                 }
             }
         }
+        this.logIconDiagnostics(sessionResponses.map(s => ({ v: s.v, sr: s.sr })), dbs);
         kee.updateKeePassDatabases(dbs);
+
+        // Desktop servers (WebSocket) do not bundle the settings with the database list so we have
+        // to ask for them. A failure here must never break the database refresh.
+        if (syncSession instanceof WebsocketSessionManager) {
+            try {
+                const settingsResponses = await this.kprpcClient.request([syncSession], "GetAddonSettings", []);
+                const result = settingsResponses?.[0]?.resultWrapper?.result;
+                if (result) {
+                    configSyncManager.updateFromRemoteConfig(result, SessionType.Websocket);
+                }
+            } catch (ex) {
+                KeeLog.warn(`Failed to get addon settings from the server: ${ex?.message}`);
+            }
+        }
+    }
+
+    // Info-level only (Kee log level 3). Helps to see why entries show server-supplied base64 icons
+    // instead of the bundled standard icons: which DTO version each session uses, whether the server
+    // advertises DTO v2 R2, and whether sampled entries resolved from a standard icon index.
+    private logIconDiagnostics(sessions: { v: number; sr: { sessionType: SessionType; features: string[] } }[], dbs: Database[]) {
+        try {
+            for (const { v, sr } of sessions) {
+                KeeLog.info(
+                    `Icons: session type ${sr.sessionType} uses DTO v${v}; server advertises DTO_V2_R2=${sr.features?.includes("KPRPC_FEATURE_DTO_V2_R2")}`
+                );
+            }
+            for (const db of dbs) {
+                const sample = (group: Group): EntrySummary | undefined =>
+                    group.entrySummaries?.[0] ?? group.groups?.map(sample).find(e => e);
+                const entry = sample(db.root);
+                if (!entry) continue;
+                KeeLog.info(
+                    `Icons: sampled entry in "${db.name}": standard icon index ${entry.icon.index ?? "none"}, image ${entry.icon.iconImageData?.length ?? 0} base64 chars (bundled 64px icons are about 400-3000)`
+                );
+            }
+        } catch (ex) {
+            KeeLog.warn(`Icon diagnostics failed: ${ex?.message}`);
+        }
     }
 
     updateAddonSettings(settings: Partial<Config>, version: number) {
-        const sessionManager = this.kprpcClient.getSessionManagerByType(SessionType.Event);
+        // Same single-source rule as when reading the settings
+        const sessionManager = this.settingsSyncSession();
         if (!sessionManager) {
             return;
         }
@@ -336,15 +554,79 @@ export class jsonrpcClient {
         return profiles;
     }
 
+    // Replaces the pending backup. Only sessions that support backup on use get one: the others have
+    // already stored their backup when they generated the password.
+    private setPendingBackup(backup: PendingBackup | null) {
+        if (this.pendingBackupTimer !== undefined) clearTimeout(this.pendingBackupTimer);
+        this.pendingBackupTimer = undefined;
+        this.pendingBackup = backup;
+        if (backup) {
+            this.pendingBackupTimer = setTimeout(() => {
+                this.pendingBackup = null;
+                this.pendingBackupTimer = undefined;
+            }, PENDING_BACKUP_MS);
+        }
+    }
+
     async generatePassword(profileName: string, url: string): Promise<string> {
         const session = this.sessionManagerForPasswordProfile(profileName);
-        const sessionResponses = await this.kprpcClient.request([session], "GeneratePassword", [
-            profileName,
-            url
-        ]);
+        const backupOnUse = FeatureFlags.serverSupportsGeneratedPasswordBackupOnUse(session.features());
+        const sessionResponses = await this.kprpcClient.request(
+            [session],
+            backupOnUse ? "GeneratePasswordWithoutBackup" : "GeneratePassword",
+            backupOnUse ? [profileName] : [profileName, url]
+        );
         const sessionResponse = sessionResponses[0];
         if (sessionResponse.resultWrapper.result !== null) {
-            return sessionResponse.resultWrapper.result;
+            const password = sessionResponse.resultWrapper.result;
+            this.setPendingBackup(backupOnUse ? { password, sessionManager: session, url } : null);
+            return password;
         }
+    }
+
+    // Stores the backup of a generated password, but only the one pending password, and only once:
+    // the pending backup is cleared before the request is sent. Any other password is ignored.
+    async backupGeneratedPassword(password: string): Promise<void> {
+        const pending = this.pendingBackup;
+        if (!pending || pending.password !== password) return;
+        this.setPendingBackup(null);
+        await this.kprpcClient.request([pending.sessionManager], "BackupGeneratedPassword", [
+            password,
+            pending.url
+        ]);
+    }
+
+    // The first active session that advertises KPRPC_FEATURE_CUSTOM_PASSWORD_PROFILE, event session
+    // first (the same order as getPasswordProfiles). A site-rules profile has no profile name, so it
+    // cannot pick a session by sessionType the way generatePassword does.
+    customPasswordProfileSessionManager() {
+        return this.kprpcClient
+            .getManagersForActiveSessions()
+            .find(sm => FeatureFlags.serverSupportsCustomPasswordProfile(sm.features()));
+    }
+
+    supportsCustomPasswordProfile(): boolean {
+        return !!this.customPasswordProfileSessionManager();
+    }
+
+    // Throws when no connected session supports the feature, or the server returns no password.
+    // The caller decides how to fall back; the error never contains a password.
+    async generatePasswordFromProfile(profile: CustomPasswordProfile, url: string): Promise<string> {
+        const session = this.customPasswordProfileSessionManager();
+        if (!session) {
+            throw new Error("The connected password manager does not support generating passwords from site rules.");
+        }
+        const backupOnUse = FeatureFlags.serverSupportsGeneratedPasswordBackupOnUse(session.features());
+        const sessionResponses = await this.kprpcClient.request(
+            [session],
+            backupOnUse ? "GeneratePasswordFromProfileWithoutBackup" : "GeneratePasswordFromProfile",
+            backupOnUse ? [profile] : [profile, url]
+        );
+        const result = sessionResponses[0]?.resultWrapper.result;
+        if (typeof result !== "string" || result.length === 0) {
+            throw new Error("The password manager did not return a password for the site rules.");
+        }
+        this.setPendingBackup(backupOnUse ? { password: result, sessionManager: session, url } : null);
+        return result;
     }
 }

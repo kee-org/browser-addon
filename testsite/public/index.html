@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Index | Kee test site</title>
+<link rel="stylesheet" href="assets/site.css">
+<script src="assets/site.js"></script>
+</head>
+<body>
+<nav><strong>Kee test site</strong></nav>
+<main style="max-width: 60rem">
+<h1>Kee test scenarios</h1>
+<p>Each link is one scenario. The expected result is what Kee should do on a correct build. Accounts
+are kept in this browser's localStorage (for this origin). Use the button at the bottom to put the
+seeded accounts back.</p>
+<table>
+<thead><tr><th>Scenario</th><th>What it exercises</th><th>What Kee should do</th></tr></thead>
+<tbody>
+<tr><td><a href="login.html">login.html</a></td><td>Classic username and password form, Sign in button, full navigation to a welcome page. Wrong password shows an error on the form.</td><td>Autofill the saved entry. Offer to save a new login after a successful sign in.</td></tr>
+<tr><td><a href="register.html">register.html</a></td><td>Registration: Full name (first), e-mail, optional username, password and confirmation.</td><td>Save the e-mail or username as the username. Never save the full name as the username.</td></tr>
+<tr><td><a href="change-password.html">change-password.html</a></td><td>Signed-in change password form (current, new, repeat).</td><td>Treat it as a password change, not a new login. Offer to update the stored password.</td></tr>
+<tr><td><a href="change-password.html?variant=elsewhere">change-password.html?variant=elsewhere</a></td><td>Sign in for dave, whose password was changed on another device. The stored (old) password fails, the new one works.</td><td>Autofill the old password, let the user see the error, then offer to update the entry with the new password after the new one works.</td></tr>
+<tr><td><a href="spa-login.html">spa-login.html</a></td><td>Single-page login: no reload. A wrong password shows an error on the same form.</td><td>Offer to save the second (correct) attempt, not the first wrong one.</td></tr>
+<tr><td><a href="two-step.html">two-step.html</a></td><td>Step 1 has only an e-mail field (autocomplete=username). Step 2 reveals the password on the same page.</td><td>Treat step 1 as a login start: fill the username. Fill and save the password on step 2.</td></tr>
+<tr><td><a href="two-step.html?variant=navigate">two-step.html?variant=navigate</a></td><td>Step 1 navigates to a separate password-only page.</td><td>Fill the password on the second page. Offer to save after sign in.</td></tr>
+<tr><td><a href="two-step-text.html">two-step-text.html</a></td><td>First page of a two-step login with one plain text field (name q1, label "Continue with&hellip;") marked only by autocomplete=username. No password field.</td><td>Fill the username into the field. Never submit the form automatically, even when auto-submit is on.</td></tr>
+<tr><td><a href="search.html">search.html</a></td><td>A plain search box (name q, no autocomplete hint). Not a login form.</td><td>Leave it alone.</td></tr>
+<tr><td><a href="two-step-password.html?email=alice@example.test">two-step-password.html</a></td><td>Password-only second page for alice (the page on its own).</td><td>Fill the password from the matching entry.</td></tr>
+<tr><td><a href="hidden-login.html">hidden-login.html</a></td><td>Login form inside a Sign in dropdown (display:none) that a click reveals.</td><td>Do not fill before the click. Fill it after the click.</td></tr>
+<tr><td><a href="hidden-login.html?variant=clipped">hidden-login.html?variant=clipped</a></td><td>Login form clipped to 1x1 px and never revealed.</td><td>Never fill it.</td></tr>
+<tr><td><a href="masked-password.html">masked-password.html</a></td><td>Banking-style login that replaces the password value with asterisks after submit.</td><td>Never offer to save the asterisks.</td></tr>
+<tr><td><a href="password-rules.html">password-rules.html</a></td><td>New password field with a passwordrules attribute (required classes, allowed symbols, length range, max repeats).</td><td>Generator offers a password that follows the attribute (the "Suitable for" entry, with a mock session that has the feature).</td></tr>
+<tr><td><a href="shadow-login.html">shadow-login.html</a></td><td>Username and password inside an open shadow root of a custom element.</td><td>Detect and fill the form inside the shadow root.</td></tr>
+<tr><td><a href="shadow-login.html?variant=nested">shadow-login.html?variant=nested</a></td><td>The same form inside a second, nested open shadow root.</td><td>Detect and fill the nested form.</td></tr>
+<tr><td><a href="shadow-late.html">shadow-late.html</a></td><td>A web component with a login form in its open shadow root is added one second after load.</td><td>Detect the form added later and fill it.</td></tr>
+<tr><td><a href="shadow-collapsed.html">shadow-collapsed.html</a></td><td>The shadow-root login form sits inside a closed details element.</td><td>Do not fill it before the details are opened. Fill it after a click opens them.</td></tr>
+<tr><td><a href="labels-de.html">labels-de.html</a></td><td>German labels, names and placeholders (Benutzername, Passwort). No autocomplete or type=email hints.</td><td>Detect the username field from its label and fill it.</td></tr>
+<tr><td><a href="labels-fr.html">labels-fr.html</a></td><td>French labels and names (Identifiant, Mot de passe). No autocomplete or type=email hints.</td><td>Detect the username field from its label and fill it.</td></tr>
+<tr><td><a href="labels-es.html">labels-es.html</a></td><td>Spanish labels and names (Usuario, Contraseña). No autocomplete or type=email hints.</td><td>Detect the username field from its label and fill it.</td></tr>
+<tr><td><a href="labels-it.html">labels-it.html</a></td><td>Italian label (Nome utente) on a field with an opaque name and no autocomplete or type=email hint.</td><td>Detect the username from its label and fill it.</td></tr>
+<tr><td><a href="labels-ru.html">labels-ru.html</a></td><td>Russian placeholder and aria-label (Логин) on a field with an opaque name. No hints.</td><td>Detect the username from its placeholder and fill it.</td></tr>
+<tr><td><a href="labels-ja.html">labels-ja.html</a></td><td>Japanese label (ユーザーID) on a field with an opaque name. No hints.</td><td>Detect the username from its label and fill it.</td></tr>
+<tr><td><a href="opaque-username.html">opaque-username.html</a></td><td>Login form whose username field has an opaque name and no label, placeholder or hint, just before the password.</td><td>Fill the username by its position before the password.</td></tr>
+<tr><td><a href="opaque-between.html">opaque-between.html</a></td><td>Login form with a field named login, then an extra text field (Your reference), then the password.</td><td>Fill the login-named field as the username, not the extra field nearest the password.</td></tr>
+<tr><td><a href="register-fullname.html">register-fullname.html</a></td><td>Registration with a Full name field named "name" (a generic name), then an e-mail field with an opaque name, password and confirmation.</td><td>Save the e-mail as the username. Never the Full name.</td></tr>
+<tr><td><a href="register-nameonly.html">register-nameonly.html</a></td><td>Registration with only a Full name, password and confirmation.</td><td>Offer a password-only save. The Full name is not the username.</td></tr>
+<tr><td><a href="insert-target.html">insert-target.html</a></td><td>Plain login-style form, a read-only, disabled and number field, and a text field inside an open shadow root. With ?controlled=1 the note field is a controlled input (its value property is replaced on the instance) that counts input events.</td><td>Right-click a field, open the generator and press Insert: the password goes into that field only, with an input event. Never into a read-only, disabled or number field.</td></tr>
+<tr><td><a href="big-dom.html">big-dom.html</a></td><td>A login form after about 9,000 generated elements and nested open shadow roots.</td><td>Fill within a few seconds. Scanning must not freeze the page.</td></tr>
+</tbody>
+</table>
+<p><button type="button" id="reset">Reset the seeded accounts</button> <span id="reset-note" role="status"></span></p>
+<p class="notice">Accounts: <code>alice</code> / <code>alice-pass-1</code> (alice@example.test),
+<code>carol</code> / <code>carol-old-pass</code>, <code>dave</code> / <code>dave-new-pass</code>.</p>
+</main>
+<script>
+document.getElementById("reset").addEventListener("click", function () {
+    TestSite.reset();
+    TestSite.accounts();
+    document.getElementById("reset-note").textContent = "Accounts reset.";
+});
+</script>
+</body>
+</html>

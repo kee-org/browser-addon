@@ -18,7 +18,7 @@ export class JWT {
                 return { audience: claim.aud };
             }
         } catch (e) {
-            throw new Error("Invalid claim");
+            throw new Error("Invalid claim", { cause: e });
         }
 
         const data = new TextEncoder().encode(sigParts[0] + "." + sigParts[1]).buffer;
