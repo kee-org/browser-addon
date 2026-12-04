@@ -92,6 +92,15 @@ variant="elevated" color="secondary" size="x-small" icon
                             <Field v-for="f of allFields" :key="f.uuid" :field="f" :show-step="showStep" />
                             <v-sheet class="my-0" style="display: flex; justify-content: space-between;">
                                 <v-sheet class="text-truncate">
+                                    <v-sheet v-if="databaseLabel" class="text-truncate my-0 kee-entry-database" style="flex-wrap: nowrap; display: flex; align-items: center;">
+                                        <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
+                                            <span>{{ databaseLabel }}</span>
+                                        </v-tooltip>
+                                        <mdi-database class="mr-2" />
+                                        <span class="text-truncate text-body-small py-1">{{
+                                            databaseLabel
+                                        }}</span>
+                                    </v-sheet>
                                     <v-sheet class="text-truncate my-0" style="flex-wrap: nowrap; display: flex; align-items: center;">
                                         <v-tooltip
 location="top" :disabled="!entryPathIsLong"
@@ -165,6 +174,7 @@ import { expiryStatus, readReminderDays } from "../../common/expiry";
 import { createTabNearTarget, getTargetTab, updateTargetTabUrl } from "../targetTab";
 import { expiryChip, expiryExactText, expiryTooltip } from "../../common/expiryDisplay";
 import { matchedStepMarker } from "../stepMarker";
+import { entryDatabaseLabel } from "../entryDatabase";
 
 export default {
     components: { Field },
@@ -182,7 +192,7 @@ export default {
         changePasswordUiEnabled: CHANGE_PASSWORD_UI_ENABLED
     }),
     computed: {
-        ...mapState(useStore, ["saveState"]),
+        ...mapState(useStore, ["saveState", "KeePassDatabases"]),
         titleStyle: function () {
             const e = this.entrySummary as EntrySummary;
             return (
@@ -214,7 +224,8 @@ export default {
             return kurl.domainWithPort || kurl.url.host;
         },
         entryPath: function () {
-            if (!this.entryPathIsLong) {
+            // "... > " stands for the database name, so it is not used when the database has its own line.
+            if (!this.entryPathIsLong || this.databaseLabel) {
                 return this.fullEntryPath;
             }
             const e = this.entrySummary.fullDetails as Entry;
@@ -225,7 +236,13 @@ export default {
         },
         fullEntryPath: function () {
             const e = this.entrySummary.fullDetails as Entry;
+            // The database has its own line when several are open.
+            if (this.databaseLabel) return e.parentGroup.path;
             return e.database.name + " > " + e.parentGroup.path;
+        },
+        // The entry's database, shown in the expanded view only when several databases are open.
+        databaseLabel: function () {
+            return entryDatabaseLabel(this.entrySummary.fullDetails as Entry, this.KeePassDatabases);
         },
         // Data-breach warning for the title row and the expanded details. Both are "" when there is none.
         leakWarning: function () {
