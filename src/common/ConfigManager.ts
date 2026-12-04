@@ -83,6 +83,7 @@ defaultConfig.mustShowReleaseNotesAtStartup = false;
 defaultConfig.autoFillFieldsWithExistingValue = false;
 defaultConfig.rememberSignInFlow = true;
 defaultConfig.writeSignInSteps = true;
+defaultConfig.showFieldIcons = true;
 defaultConfig.passkeysEnabled = false;
 defaultConfig.expiredEntriesMode = "remind";
 defaultConfig.expiryReminderDays = DEFAULT_REMINDER_DAYS;

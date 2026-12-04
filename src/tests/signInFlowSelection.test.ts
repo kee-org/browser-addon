@@ -666,3 +666,31 @@ describe("the identifier in an input the user cannot see", () => {
         expect(form.password.value).toBe("");
     });
 });
+
+describe("the showFieldIcons setting", () => {
+    function iconCalls(overrides: Record<string, unknown>) {
+        const ff = makeFormFilling(overrides);
+        const form = passwordOnlyForm();
+        prepare(ff, [makeEntry("one")], form);
+        const iconSpy = vi.spyOn(ff.keeFieldIcon, "addKeeIconToFields");
+        ff.fillAndSubmit(true);
+        return { iconSpy, form };
+    }
+
+    it("shows the icons for a config saved before the setting existed", () => {
+        expect(iconCalls({}).iconSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the icons when the setting is on", () => {
+        expect(iconCalls({ showFieldIcons: true }).iconSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows no icons when the setting is off, but still fills and lists the entries", () => {
+        const { iconSpy, form } = iconCalls({ showFieldIcons: false });
+        expect(iconSpy).not.toHaveBeenCalled();
+        expect(form.password.value).toBe("pw-one");
+        expect(messages().find(m => m && m.entries).entries.map((e: any) => e.uuid)).toEqual([
+            "one"
+        ]);
+    });
+});

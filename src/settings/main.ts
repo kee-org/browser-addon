@@ -59,6 +59,9 @@ function loadInitialConfig() {
     (document.getElementById("pref_writeSignInSteps_label") as HTMLInputElement).checked =
         configManager.current.writeSignInSteps ? configManager.current.writeSignInSteps : null;
 
+    (document.getElementById("pref_showFieldIcons_label") as HTMLInputElement).checked =
+        configManager.current.showFieldIcons !== false;
+
     (
         document.getElementById("pref_manualFillSubmitOverridable_label") as HTMLInputElement
     ).checked = configManager.current.manualSubmitOverrideProhibited ? null : true;
@@ -144,6 +147,9 @@ function setupInputListeners() {
     document
         .getElementById("pref_writeSignInSteps_label")
         .addEventListener("change", saveWriteSignInSteps);
+    document
+        .getElementById("pref_showFieldIcons_label")
+        .addEventListener("change", saveShowFieldIcons);
     document
         .getElementById("pref_manualFillSubmitOverridable_label")
         .addEventListener("change", saveManualSubmitOverrideProhibited);
@@ -1042,6 +1048,14 @@ function saveWriteSignInSteps(e) {
         writeSignInSteps: (
             document.getElementById("pref_writeSignInSteps_label") as HTMLInputElement
         ).checked
+    });
+}
+
+function saveShowFieldIcons(e) {
+    e.preventDefault();
+    configManager.setASAP({
+        showFieldIcons: (document.getElementById("pref_showFieldIcons_label") as HTMLInputElement)
+            .checked
     });
 }
 

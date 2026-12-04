@@ -115,6 +115,8 @@ export class Config {
     rememberSignInFlow: boolean;
     // Record which sign-in step each field belongs to when a new entry is saved.
     writeSignInSteps: boolean;
+    // Show the Kee icon in matched input fields. Read as "!== false": configs saved before it existed lack it.
+    showFieldIcons: boolean;
     // Use Kee for passkeys (WebAuthn). Off by default; a local decision, never synced (PASSKEYS_PLAN 15.4).
     passkeysEnabled: boolean;
 }

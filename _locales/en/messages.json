@@ -203,6 +203,10 @@
     "message": "Record which sign-in step each field belongs to when saving a new entry",
     "description": "This checkbox option allows the user to say whether Kee should record, for each field of a newly saved entry, the sign-in step it was on."
   },
+  "pref_showFieldIcons_label": {
+    "message": "Show icons in input fields",
+    "description": "This checkbox option allows the user to say whether Kee should show its icon inside login fields that have matching entries. Clicking the icon opens Kee's popup to choose an entry; the toolbar button does the same."
+  },
   "pref_keePassDBToOpen_label": {
     "message": "When opening or logging in to KeePass, use this database file",
     "description": ""

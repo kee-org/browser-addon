@@ -1246,7 +1246,9 @@ export class FormFilling {
             });
 
             // Give the user a way to choose an entry interactively
-            this.keeFieldIcon.addKeeIconToFields(passwordFields, otherFields, displayedEntries);
+            if (this.config.showFieldIcons !== false) {
+                this.keeFieldIcon.addKeeIconToFields(passwordFields, otherFields, displayedEntries);
+            }
         }
 
         // this records the entry that we eventually choose as the one to fill the chosen form with
