@@ -32,6 +32,27 @@ class="mr-3 ml-12 my-0"
                                             </div>
                                         </v-col>
                                         <!-- The chip is its own column: the title column's text is the entry title (the e2e driver matches it). -->
+                                        <v-col v-if="isFlowMatch" cols="auto" class="d-flex align-center ga-2 pl-1">
+                                            <span class="flex-shrink-0 d-inline-flex">
+                                                <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
+                                                    <span>{{ $i18n("signin_flow_continuing_tooltip") }}</span>
+                                                </v-tooltip>
+                                                <v-chip size="x-small" label variant="flat" color="primary">
+                                                    {{ $i18n("signin_flow_continuing") }}
+                                                </v-chip>
+                                            </span>
+                                            <v-btn size="x-small" variant="text" class="text-body-small flex-shrink-0"
+                                                @click.stop.prevent="forgetSignInFlow">
+                                                {{ $i18n("signin_flow_not_this_account") }}
+                                            </v-btn>
+                                        </v-col>
+                                        <v-col v-if="stepMarker" cols="auto" class="d-flex align-center pl-1">
+                                            <span class="flex-shrink-0 d-inline-flex">
+                                                <v-chip size="x-small" label variant="tonal">
+                                                    {{ $i18n("signin_step_of", [String(stepMarker.step), String(stepMarker.total)]) }}
+                                                </v-chip>
+                                            </span>
+                                        </v-col>
                                         <v-col v-if="expiryInfo" cols="auto" class="d-flex align-center pl-1">
                                             <span class="flex-shrink-0 d-inline-flex kee-expiry-chip">
                                                 <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
@@ -68,7 +89,7 @@ variant="elevated" color="secondary" size="x-small" icon
                         <v-container v-if="expanded && !!entrySummary.fullDetails" class="my-0 pa-0 mx-2">
                             <v-sheet v-if="leakDetail" class="text-error text-body-small my-2">{{ leakDetail }}</v-sheet>
                             <v-sheet v-if="expiryExact" class="text-body-small my-2">{{ expiryExact }}</v-sheet>
-                            <Field v-for="f of allFields" :key="f.uuid" :field="f" />
+                            <Field v-for="f of allFields" :key="f.uuid" :field="f" :show-step="showStep" />
                             <v-sheet class="my-0" style="display: flex; justify-content: space-between;">
                                 <v-sheet class="text-truncate">
                                     <v-sheet class="text-truncate my-0" style="flex-wrap: nowrap; display: flex; align-items: center;">
@@ -143,6 +164,7 @@ import { configManager } from "../../common/ConfigManager";
 import { expiryStatus, readReminderDays } from "../../common/expiry";
 import { createTabNearTarget, getTargetTab, updateTargetTabUrl } from "../targetTab";
 import { expiryChip, expiryExactText, expiryTooltip } from "../../common/expiryDisplay";
+import { matchedStepMarker } from "../stepMarker";
 
 export default {
     components: { Field },
@@ -236,9 +258,30 @@ export default {
         isMatchedEntry: function () {
             const e = this.entrySummary as EntrySummary;
             return typeof e.isPreferredMatch === "boolean";
+        },
+        // Chosen by an earlier step of the current sign-in (set by the page on matched entries).
+        isFlowMatch: function () {
+            const e = this.entrySummary as EntrySummary;
+            return e.isFlowMatch === true;
+        },
+        // "Step n of m" for an entry matched as one step of a multi-step sign-in, else null.
+        stepMarker: function () {
+            return matchedStepMarker(this.entrySummary as EntrySummary);
+        },
+        // Field step chips are shown only for multi-step entries, and only once the full details are loaded.
+        showStep: function () {
+            const e = this.entrySummary.fullDetails as Entry;
+            return !!e && Entry.isMultiStep(e);
         }
     },
     methods: {
+        // Drops the sign-in flow so the page re-ranks its entries. The list is stale afterwards, so the
+        // popup closes, as the preferred-entry toggle does.
+        forgetSignInFlow(event?: Event) {
+            event?.stopPropagation();
+            Port.postMessage({ action: Action.ForgetSignInFlow } as AddonMessage);
+            window.close();
+        },
         toggleFullDetails() {
             if (!this.expanded) {
                 this.showFullDetails();

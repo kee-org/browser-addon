@@ -488,3 +488,83 @@ describe("T2.1: v1 writes and helper behaviour", () => {
         expect(JSON.stringify(stored)).toBe(before);
     });
 });
+
+describe("sign-in steps on fields", () => {
+    const stepDto = (page: number | undefined) =>
+        ({
+            uuid: "c3RlcC1maWVsZC0wMDE=",
+            name: "Code",
+            valuePath: ".",
+            value: "123",
+            resolvedValue: "123",
+            page,
+            type: FieldTypeEnum.Text,
+            matcherConfigs: [
+                {
+                    customMatcher: {
+                        ids: ["code"],
+                        names: [],
+                        types: ["text"],
+                        queries: [],
+                        labels: [],
+                        autocompleteValues: []
+                    }
+                }
+            ]
+        }) as unknown as FieldDto2;
+
+    it("a v2 read takes the step from the server's page", () => {
+        expect(Field.fromKPRPCFieldDTO2(stepDto(3)).step).toBe(3);
+        expect(Field.fromKPRPCFieldDTO2(stepDto(undefined)).step).toBeUndefined();
+    });
+
+    it("an unmodified stored field with page 3 is written back as page 3", () => {
+        const field = Field.fromKPRPCFieldDTO2(stepDto(3));
+        expect(Field.toKPRPCFieldDTO2(field, "other").page).toBe(3);
+    });
+
+    it("a step set by Kee is written as the page", () => {
+        const field = Field.fromKPRPCFieldDTO2(stepDto(3));
+        const moved = new Field({ ...field, step: 2 });
+        expect(Field.toKPRPCFieldDTO2(moved, "other").page).toBe(2);
+    });
+
+    it("a new field without a step is written as page 1", () => {
+        const field = new Field({
+            name: "Code",
+            type: "text",
+            value: "123",
+            locators: [new Locator({ id: "code", type: "text" })]
+        });
+        expect(Field.toKPRPCFieldDTO2(field, "other").page).toBe(1);
+    });
+
+    it("a step that is not a positive whole number falls back to the stored page", () => {
+        const field = Field.fromKPRPCFieldDTO2(stepDto(3));
+        for (const step of [0, -1, 1.5, NaN]) {
+            const odd = new Field({ ...field, step });
+            expect(Field.toKPRPCFieldDTO2(odd, "other").page).toBe(3);
+        }
+    });
+
+    it("the v1 write still sends page -1, even for a field with a step", () => {
+        const field = new Field({
+            name: "Code",
+            type: "text",
+            value: "123",
+            step: 2,
+            locators: [new Locator({ id: "code", type: "text" })]
+        });
+        expect(Field.toKPRPCFieldDTO(field, false).page).toBe(-1);
+    });
+
+    it("a v1 read leaves the step undefined", () => {
+        const field = Field.fromKPRPCFieldDTO({
+            name: "x",
+            value: "y",
+            type: "Text",
+            page: 3
+        } as unknown as FieldDto);
+        expect(field.step).toBeUndefined();
+    });
+});

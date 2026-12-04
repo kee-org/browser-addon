@@ -369,7 +369,11 @@ export default {
             };
             const ss = JSON.parse(JSON.stringify(this.saveState as SaveState));
             const updatedSaveState = Object.assign({}, ss);
-            updatedSaveState.newEntry = supplementEntryState(new Entry(entryTemplate), ss);
+            // Steps from a merged sign-in are written to a new entry only when the setting is on.
+            // Updates never take steps (see supplementExistingEntry).
+            updatedSaveState.newEntry = supplementEntryState(new Entry(entryTemplate), ss, undefined, {
+                keepSubmittedSteps: configManager.current.writeSignInSteps === true
+            });
             updatedSaveState.titleResetValue = updatedSaveState.newEntry.title;
             updatedSaveState.lastActiveAt = new Date();
             updatedSaveState.showURLMismatchWarning = false;

@@ -28,5 +28,7 @@ export const enum Action {
     FillContextTargetResult = "fillContextTargetResult",
     // Background asks the page frames to blur their focused field, which closes a browser dropdown
     // (such as form history) that stops the popup from opening (background -> page).
-    DismissFieldOverlays = "dismissFieldOverlays"
+    DismissFieldOverlays = "dismissFieldOverlays",
+    // The user said the account carried over from an earlier sign-in step is wrong (popup -> background).
+    ForgetSignInFlow = "forgetSignInFlow"
 }

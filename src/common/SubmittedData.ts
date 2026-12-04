@@ -17,4 +17,7 @@ export interface SubmittedData {
     isRegistrationForm: boolean;
     // Set only when the submitted username is already saved with a different password.
     updateTarget?: UpdateTarget;
+    // Set when the username was submitted on an earlier step of the same sign-in and added here.
+    // site is the site key where it was typed; step is that step's number.
+    usernameCarriedFrom?: { site: string; step: number };
 }

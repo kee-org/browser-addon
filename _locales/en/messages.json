@@ -195,6 +195,14 @@
     "message": "Automatically fill fields that already contain text",
     "description": "This checkbox option allows the user to say whether they want fields to be auto-filled if they already have a value. It doesn't affect manual fill requests."
   },
+  "pref_rememberSignInFlow_label": {
+    "message": "Remember the account across the steps of a sign-in",
+    "description": "This checkbox option allows the user to say whether Kee should keep using the account chosen on an earlier step when a sign-in spans several pages."
+  },
+  "pref_writeSignInSteps_label": {
+    "message": "Record which sign-in step each field belongs to when saving a new entry",
+    "description": "This checkbox option allows the user to say whether Kee should record, for each field of a newly saved entry, the sign-in step it was on."
+  },
   "pref_keePassDBToOpen_label": {
     "message": "When opening or logging in to KeePass, use this database file",
     "description": ""
@@ -815,6 +823,16 @@
       "message": "These credentials came from $1, which is a different site from the page you are on.",
       "description": "Warning shown in the save/update view when the credentials offered for saving were submitted on a different website from the one the popup is open on. $1 is the host name of that other site and is shown in bold."
   },
+  "signin_username_carried": {
+    "message": "Username from the previous step on $site$",
+    "description": "Caption in the save view when the username was typed on an earlier page of the same sign-in and carried into this save. $site$ is the registrable domain of the site where it was typed.",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
   "make_additional_changes_using_full_editor": {
       "message": "Additional changes can be made using the full editor.",
       "description": "Note to user that the Kee interface does not allow every possible type of edit to an entry."
@@ -922,6 +940,42 @@
   "preferred_matching_entry": {
     "message": "Preferred matching entry",
     "description": "Label for toggle between preferred status for the specific matched entry the toggle is displayed upon."
+  },
+  "signin_flow_continuing": {
+    "message": "Continuing sign-in",
+    "description": "Small chip on a matched entry that an earlier step of the same multi-page sign-in chose, so it is listed first."
+  },
+  "signin_flow_continuing_tooltip": {
+    "message": "Chosen on an earlier step of this sign-in",
+    "description": "Tooltip for the \"Continuing sign-in\" chip on a matched entry that an earlier step of the same multi-page sign-in chose."
+  },
+  "signin_flow_not_this_account": {
+    "message": "Not this account",
+    "description": "Button on the \"Continuing sign-in\" matched entry that stops Kee from reusing the account chosen on an earlier step."
+  },
+  "signin_step_of": {
+    "message": "Step $step$ of $total$",
+    "description": "Marker on a matched entry whose fields are split across several sign-in steps. $step$ is the step number shown and $total$ is the number of steps in the entry.",
+    "placeholders": {
+      "step": {
+        "content": "$1",
+        "example": "2"
+      },
+      "total": {
+        "content": "$2",
+        "example": "3"
+      }
+    }
+  },
+  "signin_step": {
+    "message": "Step $step$",
+    "description": "Chip on a field of a multi-step entry, showing the sign-in step the field belongs to. $step$ is the step number.",
+    "placeholders": {
+      "step": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
   },
   "show_confirmation_after_save": {
     "message": "Show confirmation after entry is saved",

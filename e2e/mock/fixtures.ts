@@ -392,3 +392,114 @@ export function expiryVault(): MockDatabase[] {
     work.expiryTime = isoDaysFromToday(2);
     return vault;
 }
+
+// Two accounts for the same site, with the same match accuracy (same URL, default heuristics), so
+// that neither entry wins on relevance. The multi-step sign-in scenarios pick between them.
+export const TWO_ACCOUNT_ALICE_UUID = "ZW50cnktYWxpY2UtMDAx";
+export const TWO_ACCOUNT_BOB_UUID = "ZW50cnktYm9iLTAwMQ==";
+
+export function twoAccountVault(): MockDatabase[] {
+    return [
+        {
+            name: "Personal",
+            fileName: "personal.kdbx",
+            active: true,
+            customIcons: [],
+            entries: [
+                {
+                    uniqueID: TWO_ACCOUNT_ALICE_UUID,
+                    title: "Alice",
+                    urls: ["https://login.example.com/"],
+                    behaviour: "Default",
+                    fields: defaultLoginFields("alice", "alice-pass"),
+                    dbFileName: "personal.kdbx"
+                },
+                {
+                    uniqueID: TWO_ACCOUNT_BOB_UUID,
+                    title: "Bob",
+                    urls: ["https://login.example.com/"],
+                    behaviour: "Default",
+                    fields: defaultLoginFields("bob", "bob-pass"),
+                    dbFileName: "personal.kdbx"
+                }
+            ]
+        }
+    ];
+}
+
+export const BANK_UUID = "YmFuay1lbnRyeS0wMDE=";
+export const RETRY_UUID = "cmV0cnktZW50cnktMDAx";
+
+// A text field that a bank step asks for, matched by its id (a "." field, as a user or the
+// KeePass dialog would store one). The step is the page the field is on (see DTO v2 `page`).
+function bankTextField(name: string, id: string, value: string, page: number): MockField {
+    return {
+        name,
+        valuePath: ".",
+        type: "Text",
+        storedValue: value,
+        resolvedValue: value,
+        page,
+        placeholderHandling: null,
+        matcherConfigs: [{ matcherType: "Custom", customMatcher: customMatcher([id], [id], ["text"]) }]
+    };
+}
+
+// A three-step sign-in for login.example.com: customer number on step 1, memorable word on step 2
+// and the password on step 3. No other entry matches the login site, so each step's fill is this
+// entry's alone.
+export function threeStepVault(): MockDatabase[] {
+    return [
+        {
+            name: "Personal",
+            fileName: "personal.kdbx",
+            active: true,
+            customIcons: [],
+            entries: [
+                {
+                    uniqueID: BANK_UUID,
+                    title: "Bank",
+                    urls: ["https://login.example.com/"],
+                    behaviour: "Default",
+                    fields: [
+                        bankTextField("Customer number", "customer", "12345678", 1),
+                        bankTextField("Memorable word", "memorable", "plum", 2),
+                        {
+                            name: null,
+                            valuePath: "Password",
+                            type: "Password",
+                            storedValue: "bank-pass",
+                            resolvedValue: "bank-pass",
+                            page: 3,
+                            placeholderHandling: null,
+                            matcherConfigs: [{ matcherType: "PasswordDefaultHeuristic" }]
+                        }
+                    ],
+                    dbFileName: "personal.kdbx"
+                }
+            ]
+        }
+    ];
+}
+
+// One entry for login.example.com whose password the retry site rejects.
+export function retryVault(): MockDatabase[] {
+    return [
+        {
+            name: "Personal",
+            fileName: "personal.kdbx",
+            active: true,
+            customIcons: [],
+            entries: [
+                {
+                    uniqueID: RETRY_UUID,
+                    title: "Retry login",
+                    urls: ["https://login.example.com/"],
+                    behaviour: "Default",
+                    fields: defaultLoginFields("alice", "wrong-pass"),
+                    dbFileName: "personal.kdbx"
+                }
+            ]
+        }
+    ];
+}

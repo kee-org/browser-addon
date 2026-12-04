@@ -110,6 +110,10 @@ export class Config {
     hideConfirmationAfterSave: boolean;
     mustShowReleaseNotesAtStartup: boolean;
     autoFillFieldsWithExistingValue: boolean;
+    // Carry the chosen account from one step of a multi-step sign-in to the next.
+    rememberSignInFlow: boolean;
+    // Record which sign-in step each field belongs to when a new entry is saved.
+    writeSignInSteps: boolean;
     // Use Kee for passkeys (WebAuthn). Off by default; a local decision, never synced (PASSKEYS_PLAN 15.4).
     passkeysEnabled: boolean;
 }

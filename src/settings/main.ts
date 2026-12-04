@@ -53,6 +53,12 @@ function loadInitialConfig() {
         ? configManager.current.autoFillFieldsWithExistingValue
         : null;
 
+    (document.getElementById("pref_rememberSignInFlow_label") as HTMLInputElement).checked =
+        configManager.current.rememberSignInFlow ? configManager.current.rememberSignInFlow : null;
+
+    (document.getElementById("pref_writeSignInSteps_label") as HTMLInputElement).checked =
+        configManager.current.writeSignInSteps ? configManager.current.writeSignInSteps : null;
+
     (
         document.getElementById("pref_manualFillSubmitOverridable_label") as HTMLInputElement
     ).checked = configManager.current.manualSubmitOverrideProhibited ? null : true;
@@ -129,6 +135,12 @@ function setupInputListeners() {
     document
         .getElementById("pref_autoFillFieldsWithExistingValue_label")
         .addEventListener("change", saveAutoFillFieldsWithExistingValue);
+    document
+        .getElementById("pref_rememberSignInFlow_label")
+        .addEventListener("change", saveRememberSignInFlow);
+    document
+        .getElementById("pref_writeSignInSteps_label")
+        .addEventListener("change", saveWriteSignInSteps);
     document
         .getElementById("pref_manualFillSubmitOverridable_label")
         .addEventListener("change", saveManualSubmitOverrideProhibited);
@@ -1005,6 +1017,24 @@ function saveAutoFillFieldsWithExistingValue(e) {
             document.getElementById(
                 "pref_autoFillFieldsWithExistingValue_label"
             ) as HTMLInputElement
+        ).checked
+    });
+}
+
+function saveRememberSignInFlow(e) {
+    e.preventDefault();
+    configManager.setASAP({
+        rememberSignInFlow: (
+            document.getElementById("pref_rememberSignInFlow_label") as HTMLInputElement
+        ).checked
+    });
+}
+
+function saveWriteSignInSteps(e) {
+    e.preventDefault();
+    configManager.setASAP({
+        writeSignInSteps: (
+            document.getElementById("pref_writeSignInSteps_label") as HTMLInputElement
         ).checked
     });
 }

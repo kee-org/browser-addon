@@ -43,7 +43,6 @@ function score(otherIds: string[], visibility: { password: boolean[]; other: boo
         entry,
         [matched("password", "pw")],
         [matched("text", "user"), ...otherIds.map(id => matched("text", id))],
-        0,
         true,
         { punishWrongIDAndName: false },
         visibility

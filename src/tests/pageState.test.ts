@@ -281,3 +281,10 @@ describe("page code KeeState guard", () => {
         ).toEqual([]);
     });
 });
+
+describe("sign-in flow data stays out of page state", () => {
+    it("has no page state field or mutation type that mentions the flow", () => {
+        expect(PAGE_STATE_FIELDS.filter(f => /flow/i.test(f))).toEqual([]);
+        expect(PAGE_MUTATION_TYPES.filter(t => /flow/i.test(t))).toEqual([]);
+    });
+});

@@ -294,7 +294,7 @@ if (document.body) {
             }
 
             if (m.findMatchesResult) {
-                formFilling.findLoginsResultHandler(m.findMatchesResult);
+                formFilling.findLoginsResultHandler(m.findMatchesResult, m.flowHint);
             }
             if (m.fieldHintsResult) {
                 formFilling.fieldHintsResultHandler(m.fieldHintsResult);

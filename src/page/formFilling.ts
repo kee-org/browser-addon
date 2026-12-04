@@ -1,5 +1,5 @@
 import { FilledField } from "./FilledField";
-import { FormUtils } from "./formsUtils";
+import { FormUtils, formSignatureOf } from "./formsUtils";
 import { FormSaving } from "./formSaving";
 import { KeeFieldIcon } from "./keeFieldIcon";
 import { MatchResult } from "./MatchResult";
@@ -30,11 +30,42 @@ import {
 import punycode from "punycode/";
 import NonReactiveStore from "../store/NonReactiveStore";
 import { NOT_SUBMIT_WORDS, SUBMIT_WORDS } from "./loginFields";
+import type { FlowHint } from "../common/signInFlowTypes";
 import { formFieldsMatchingHints, isHintableField, locatorMatches } from "./fieldHints";
+import { chooseEntryForFlow, type FlowChoice, type PageHeldUsername } from "./flowEntryChoice";
 
 // Flattened once from the per-language lists in loginFields.ts.
 const SUBMIT_WORD_LIST = [...new Set(Object.values(SUBMIT_WORDS).flat())];
 const NOT_SUBMIT_WORD_LIST = [...new Set(Object.values(NOT_SUBMIT_WORDS).flat())];
+
+// Names an input can carry to say it holds the account identifier, as a whole or as its last segment
+const IDENTIFIER_INPUT_NAMES = [
+    "user",
+    "username",
+    "login",
+    "loginname",
+    "email",
+    "identifier",
+    "account",
+    "accountname"
+];
+const IDENTIFIER_AUTOCOMPLETE_TOKENS = ["username", "email"];
+
+function isIdentifierLikeInput(el: HTMLInputElement): boolean {
+    const autocompleteTokens = (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
+    if (autocompleteTokens.some(token => IDENTIFIER_AUTOCOMPLETE_TOKENS.includes(token))) {
+        return true;
+    }
+    return [el.name, el.id].some(attr => {
+        const name = (attr ?? "").toLowerCase();
+        const segments = name.split(/[_.[\]-]/).filter(Boolean);
+        if (segments.length === 0) return false;
+        return (
+            IDENTIFIER_INPUT_NAMES.includes(name) ||
+            IDENTIFIER_INPUT_NAMES.includes(segments[segments.length - 1])
+        );
+    });
+}
 
 interface ScoreMatrix {
     score: number;
@@ -65,6 +96,8 @@ class VisibleFieldCache {
 export class FormFilling {
     private findLoginOp: any = {};
     private matchResult: MatchResult = new MatchResult();
+    // From the background's record of this tab's sign-in, sent with the findMatches result.
+    private flowHint?: FlowHint;
     private keeFieldIcon: KeeFieldIcon;
 
     // Should really make this private and call indirectly but I'm wary of all performance overheads wrt DOM mutation observers
@@ -92,6 +125,10 @@ export class FormFilling {
 
     private semanticWhitelistCache;
     private semanticBlacklistCache;
+
+    // Form elements that Kee has written a value into on this document. Used to tell the page's own
+    // values apart from values Kee put in earlier.
+    private keeFilledElements = new WeakSet<HTMLElement>();
 
     constructor(
         private store: NonReactiveStore,
@@ -159,7 +196,6 @@ export class FormFilling {
     private calculateFieldMatchScore(
         matchedField: MatchedField,
         dataField: Field,
-        _currentPage, //TODO:5: remove param
         config: FieldMatchScoreConfig,
         isVisible?: boolean
     ) {
@@ -240,7 +276,8 @@ export class FormFilling {
         fieldScoreMatrix: ScoreMatrix[],
         dataFields: Field[],
         formFields: MatchedField[],
-        automated: boolean
+        automated: boolean,
+        usernameFormFieldIndex?: number
     ) {
         // We want to make sure each data field is matched to only one form field but we
         // don't know which field will be the best match and we don't want to ignore
@@ -285,7 +322,27 @@ export class FormFilling {
                 formField.field.locators[0].type
             );
 
-            if (
+            // A username the page already holds is never replaced by another account's. A hidden or
+            // read-only one is left alone entirely. A visible one holding this entry's username is
+            // left alone so that no events fire for a value that is already there.
+            const isPageHeld =
+                automated &&
+                this.isPageHeldIdentifier(formField, currentValue, ffi === usernameFormFieldIndex);
+            const heldAndNotEditable = isPageHeld && !isEditable(domElement);
+            const heldWithSameValue =
+                isPageHeld &&
+                !heldAndNotEditable &&
+                currentValue.trim().toLowerCase() === (dataField.value ?? "").trim().toLowerCase();
+
+            if (heldAndNotEditable) {
+                this.Logger.info(
+                    "Not filling a hidden or read-only identifier the page already holds"
+                );
+            } else if (heldWithSameValue) {
+                this.Logger.info(
+                    "Not filling an identifier the page already holds with the same value"
+                );
+            } else if (
                 automated &&
                 currentValue &&
                 currentValue !== (domElement as any).keeInitialDetectedValue
@@ -312,12 +369,16 @@ export class FormFilling {
                 );
             }
 
-            filledFields.push({
-                id: formField.field.locators[0].id,
-                DOMelement: domElement,
-                name: formField.field.locators[0].name,
-                value: dataField.value
-            });
+            if (!heldAndNotEditable) {
+                filledFields.push({
+                    id: formField.field.locators[0].id,
+                    DOMelement: domElement,
+                    name: formField.field.locators[0].name,
+                    // A kept value may differ from the entry's in case or spacing. Recording what is
+                    // in the field stops the submit looking like a user edit.
+                    value: heldWithSameValue ? currentValue : dataField.value
+                });
+            }
 
             fieldScoreMatrix = fieldScoreMatrix.filter(function (element) {
                 return element.dataFieldIndex != dfi && element.formFieldIndex != ffi;
@@ -328,6 +389,70 @@ export class FormFilling {
             });
         }
         return filledFields;
+    }
+
+    // True if the form field holds a value that Kee did not put there: a non-empty username field of
+    // the form, or a field marked as a username or email address by the page, that Kee has not filled.
+    private isPageHeldIdentifier(
+        formField: MatchedField,
+        currentValue: string,
+        isUsernameField: boolean
+    ): boolean {
+        if (!currentValue || !currentValue.trim()) return false;
+        if (this.keeFilledElements.has(formField.DOMelement)) return false;
+        if (isUsernameField) return true;
+        const autocompleteValues = formField.field.locators[0].autocompleteValues;
+        return (
+            isUsernameAutocomplete(autocompleteValues) ||
+            (autocompleteValues ?? []).some(value => value.trim().split(/\s+/).includes("email"))
+        );
+    }
+
+    // The username the page itself holds in this form, for choosing an entry. Only used when a flow
+    // hint is present or the field is hidden or read-only: a visible editable value with no flow may
+    // be junk the site prefilled, so it does not influence the choice. A hidden identifier is only a
+    // positive signal (see hiddenIdentifierValue).
+    private pageHeldUsername(
+        form: HTMLFormElement,
+        otherFields: MatchedField[],
+        usernameIndex: number
+    ): PageHeldUsername | undefined {
+        for (let i = 0; i < (otherFields ?? []).length; i++) {
+            const formField = otherFields[i];
+            const domElement = formField.DOMelement;
+            const currentValue = this.getFormFieldCurrentValue(
+                domElement,
+                formField.field.locators[0].type
+            );
+            if (!this.isPageHeldIdentifier(formField, currentValue, i === usernameIndex)) continue;
+            if (this.flowHint || !isEditable(domElement)) {
+                return { value: currentValue, positiveOnly: false };
+            }
+        }
+        return this.hiddenIdentifierValue(form);
+    }
+
+    // An identifier in an input Kee does not scan: a hidden input, or a text or email input that is not
+    // visible. Only a value that looks like a username is used, and it is never logged.
+    private hiddenIdentifierValue(
+        form: HTMLFormElement | { elements?: ArrayLike<Element> } | undefined
+    ): PageHeldUsername | undefined {
+        if (!form) return undefined;
+        const elements = Array.from((form as { elements?: ArrayLike<Element> }).elements ?? []);
+        for (const el of elements) {
+            if (!(el instanceof HTMLInputElement)) continue;
+            if (this.keeFilledElements.has(el)) continue;
+            const hidden = el.type === "hidden";
+            const invisibleText =
+                (el.type === "text" || el.type === "email") &&
+                !this.formUtils.isDOMElementVisible(el);
+            if (!hidden && !invisibleText) continue;
+            const value = el.value;
+            if (!value.trim() || value.length > 254 || /\s/.test(value)) continue;
+            if (!isIdentifierLikeInput(el)) continue;
+            return { value, positiveOnly: true };
+        }
+        return undefined;
     }
 
     private getFormFieldCurrentValue(
@@ -363,6 +488,7 @@ export class FormFilling {
 
         //TODO:5: Investigate and document why we're not using data attributes to store this string in the DOM
         (domElement as any).keeInitialDetectedValue = value;
+        this.keeFilledElements.add(domElement);
 
         // composed: frameworks inside a shadow root see the event as the page would, and so does
         // a listener on the shadow host.
@@ -387,11 +513,12 @@ export class FormFilling {
     private fillManyFormFields(
         formFields: MatchedField[],
         dataFields: Field[],
-        currentPage,
         scoreConfig: FieldMatchScoreConfig,
         automated: boolean,
         // Field hint forms only fill fields that share an id or name with the data field
-        requireLocatorMatch = false
+        requireLocatorMatch = false,
+        // Index into formFields of the form's username field, if it has one
+        usernameFormFieldIndex?: number
     ) {
         this.Logger.debug("_fillManyFormFields started");
 
@@ -406,8 +533,6 @@ export class FormFilling {
 
         this.Logger.debug("We've received the data we need");
 
-        this.Logger.info("Filling form fields for page " + currentPage);
-
         // we try to fill every form field. We try to match by id first and then name before just guessing.
         // Generally we'll only fill if the matched field is of the same type as the form field but
         // we are flexible RE text and username fields because that's an artificial difference
@@ -420,12 +545,7 @@ export class FormFilling {
                 const score =
                     requireLocatorMatch && !locatorMatches(formFields[i].field, dataFields[j])
                         ? 0
-                        : this.calculateFieldMatchScore(
-                              formFields[i],
-                              dataFields[j],
-                              currentPage,
-                              scoreConfig
-                          );
+                        : this.calculateFieldMatchScore(formFields[i], dataFields[j], scoreConfig);
                 this.Logger.debug(
                     "Suitability of putting data field " +
                         j +
@@ -444,12 +564,16 @@ export class FormFilling {
             }
         }
 
-        return this.fillMatchedFields(fieldScoreMatrix, dataFields, formFields, automated);
+        return this.fillMatchedFields(
+            fieldScoreMatrix,
+            dataFields,
+            formFields,
+            automated,
+            usernameFormFieldIndex
+        );
     }
 
     private initMatchResult(behaviour: FindMatchesBehaviour) {
-        //TODO:5: #6 create new object might cause issues with multi-page or submit behaviour? if not, this would be neater:
-        // matchResult = new MatchResult();
         this.matchResult.UUID = "";
         this.matchResult.entries = [];
         this.matchResult.mostRelevantFormIndex = null;
@@ -804,8 +928,10 @@ export class FormFilling {
         return pseudoForm;
     }
 
-    public findLoginsResultHandler(entries: Entry[]) {
+    public findLoginsResultHandler(entries: Entry[], hint?: FlowHint) {
         if (!entries) return;
+        // The hint comes from the background's record of this tab's sign-in. Nothing uses it yet.
+        this.flowHint = hint;
         this.formUtils.clearVisibilityCache();
         const validEntries = entries.filter(
             e => Entry.getUsernameField(e) || Entry.getPasswordField(e)
@@ -818,6 +944,66 @@ export class FormFilling {
         );
 
         this.fillAndSubmit(true);
+    }
+
+    // Scores an entry against one form. A single-step entry is scored as a whole. A multi-step entry
+    // is also scored for each numbered step group, and the best candidate wins. Scores within a
+    // small tolerance count as ties. Then the step expected by the sign-in flow wins, then the whole
+    // entry, then the lowest step.
+    private scoreEntryForForm(
+        entry: Entry,
+        passwordFields: MatchedField[],
+        otherFields: MatchedField[],
+        formVisible: boolean,
+        scoreConfig: FieldMatchScoreConfig,
+        visibleFieldCache: VisibleFieldCache
+    ): { score: number; lowFieldMatchRatio: boolean; matchedStep?: number | "all" } {
+        const scoreCandidate = (candidate: Entry) =>
+            this.calculateRelevanceScore(
+                candidate,
+                passwordFields,
+                otherFields,
+                formVisible,
+                scoreConfig,
+                visibleFieldCache
+            );
+
+        if (!Entry.isMultiStep(entry)) {
+            return { ...scoreCandidate(entry), matchedStep: undefined };
+        }
+
+        const candidates: {
+            score: number;
+            lowFieldMatchRatio: boolean;
+            matchedStep: number | "all";
+        }[] = [{ matchedStep: "all", ...scoreCandidate(entry) }];
+        for (const group of Entry.stepGroups(entry)) {
+            if (group.step === "unassigned") continue;
+            const fields = Entry.fieldsForStep(entry, group.step);
+            candidates.push({
+                matchedStep: group.step,
+                ...scoreCandidate({ ...entry, fields } as Entry)
+            });
+        }
+
+        const expectedStep = this.flowHint?.expectedStep;
+        const tieRank = (c: { matchedStep: number | "all" }) =>
+            c.matchedStep === expectedStep ? 0 : c.matchedStep === "all" ? 1 : 2;
+        candidates.sort((a, b) => {
+            if (Math.abs(a.score - b.score) >= 1e-9) return b.score - a.score;
+            if (tieRank(a) !== tieRank(b)) return tieRank(a) - tieRank(b);
+            if (typeof a.matchedStep === "number" && typeof b.matchedStep === "number") {
+                return a.matchedStep - b.matchedStep;
+            }
+            return 0;
+        });
+
+        const best = candidates[0];
+        this.Logger.debug(
+            "Best match for a multi-step entry is " +
+                (best.matchedStep === "all" ? "the whole entry" : "step " + best.matchedStep)
+        );
+        return best;
     }
 
     getRelevanceOfLoginMatchesAgainstAllForms(
@@ -869,11 +1055,10 @@ export class FormFilling {
                     punishWrongIDAndName:
                         features.indexOf("KPRPC_FIELD_DEFAULT_NAME_AND_ID_EMPTY") >= 0
                 };
-                const { score, lowFieldMatchRatio } = this.calculateRelevanceScore(
+                const best = this.scoreEntryForForm(
                     matchResult.entries[i][v],
                     matchResult.passwordFieldsArray[i],
                     matchResult.otherFieldsArray[i],
-                    matchResult.currentPage,
                     formVisible,
                     fieldMatchScoreConfig,
                     visibleFieldCache
@@ -881,8 +1066,9 @@ export class FormFilling {
 
                 // choosing best form should not be affected by lowFieldMatchRatio entry score
                 // but when we come to fill the form we can force ourselves into a no-auto-fill behaviour.
-                matchResult.entries[i][v].relevanceScore = score;
-                matchResult.entries[i][v].lowFieldMatchRatio = lowFieldMatchRatio;
+                matchResult.entries[i][v].relevanceScore = best.score;
+                matchResult.entries[i][v].lowFieldMatchRatio = best.lowFieldMatchRatio;
+                matchResult.entries[i][v].matchedStep = best.matchedStep;
 
                 // also set the form index and entry index on the internal entry object so
                 // it will persist when later passed to the UI and we can ultimately
@@ -1032,26 +1218,43 @@ export class FormFilling {
         );
         const orderedEntriesWithPreference = this.flagUserPreferredEntry(orderedEntries);
 
+        // The sign-in flow only applies to automatic fills that have not already been launched with a
+        // specific entry. Its choice also sets the order the entries are shown in.
+        const flowChoice: FlowChoice =
+            automated && !matchResult.UUID && orderedEntriesWithPreference.length > 0
+                ? chooseEntryForFlow(
+                      orderedEntriesWithPreference,
+                      this.flowHint,
+                      this.pageHeldUsername(
+                          form,
+                          otherFields,
+                          matchResult.usernameIndexArray[matchResult.mostRelevantFormIndex]
+                      )
+                  )
+                : { kind: "none" };
+        const displayedEntries =
+            flowChoice.kind === "entry"
+                ? this.flagFlowEntry(orderedEntriesWithPreference, flowChoice.entry)
+                : orderedEntriesWithPreference;
+
         if (
             !isMatchedLoginRequest &&
             matchResult.entries[matchResult.mostRelevantFormIndex].length > 0
         ) {
             this.myPort.postMessage({
-                entries: orderedEntriesWithPreference
+                entries: displayedEntries
             });
 
             // Give the user a way to choose an entry interactively
-            this.keeFieldIcon.addKeeIconToFields(
-                passwordFields,
-                otherFields,
-                orderedEntriesWithPreference
-            );
+            this.keeFieldIcon.addKeeIconToFields(passwordFields, otherFields, displayedEntries);
         }
 
         // this records the entry that we eventually choose as the one to fill the chosen form with
         let matchingLogin: Entry = null;
         let action: FillAndSubmitAction = { fill: false, submit: false };
         let multipleMatches = false;
+        // A username that matches an entry only by its local part is filled but never auto-submitted
+        let weakUsernameMatch = false;
 
         // If we started this fill/submit attempt from certain contexts, we will have
         // been told to ensure we do not perform auto-fill or submit and we'll instead
@@ -1064,6 +1267,9 @@ export class FormFilling {
             matchResult.cannotAutoFillForm = true;
         }
         if (automated && matchResult.autosubmitOnSuccess === false) {
+            matchResult.cannotAutoSubmitForm = true;
+        }
+        if (automated && this.flowHint && this.autoSubmitHeldBack(passwordFields, otherFields)) {
             matchResult.cannotAutoSubmitForm = true;
         }
 
@@ -1081,7 +1287,24 @@ export class FormFilling {
             }
 
             let checkMatchingLoginRelevanceThreshold = false;
-            if (
+            if (flowChoice.kind === "entry") {
+                this.Logger.debug(
+                    "Using the entry from this sign-in. reason: " +
+                        flowChoice.reason +
+                        ", weak: " +
+                        flowChoice.weak +
+                        ", ambiguous: " +
+                        flowChoice.ambiguous
+                );
+                matchingLogin = flowChoice.entry;
+                multipleMatches = flowChoice.ambiguous;
+                weakUsernameMatch = flowChoice.weak;
+                checkMatchingLoginRelevanceThreshold = true;
+            } else if (flowChoice.kind === "noMatch") {
+                this.Logger.info(
+                    "The username from this sign-in matches none of the entries, so nothing is filled automatically"
+                );
+            } else if (
                 matchingLogin == null &&
                 matchResult.entries[matchResult.mostRelevantFormIndex].length == 1
             ) {
@@ -1169,53 +1392,6 @@ export class FormFilling {
             }
 
             if (matchingLogin != null) {
-                //TODO:5: #6 multi-page
-                // // record / update the info attached to this tab regarding
-                // // the number of pages of forms we want to fill in
-                // // NB: we do this even if we know this is a single form
-                // // submission becauase then if the user gets dumped
-                // // back to the form (password error?) then we know not
-                // // to auto-submit again (to avoid getting stuck in a loop)
-
-                // if (tabState.currentPage > tabState.maximumPage)
-                // {
-                //     // I don't think this should ever happen because it's reset onFormSubmit
-                //     // before this page has loaded.
-
-                //     tabState.currentPage = 0;
-                //     tabState.maximumPage = 0;
-                //     tabState.forceAutoSubmit = null;
-                //     matchResult.cannotAutoSubmitForm = true;
-                //     this.Logger.info("Exceeded expected number of pages during this form-filling session. Not auto-submiting this form.");
-                // }
-
-                // // If the user manually requested this to be filled in or the current page is unknown
-                // if (!automated)//TODO:5: #6 multi-page || tabState.currentPage <= 0)
-                // {
-                //     let maximumPageCount = 1;
-                //     for (let i = 0; i < matchingLogin.passwords.length; i++)
-                //     {
-                //         const passField = matchingLogin.passwords[i];
-                //         if (passField.formFieldPage > maximumPageCount)
-                //             maximumPageCount = passField.formFieldPage;
-                //     }
-                //     for (let i = 0; i < matchingLogin.otherFields.length; i++)
-                //     {
-                //         const otherField = matchingLogin.otherFields[i];
-                //         if (otherField.formFieldPage > maximumPageCount)
-                //             maximumPageCount = otherField.formFieldPage;
-                //     }
-                //     //TODO:5: #6: multi-page
-                //     // // always assume page 1 (very rare cases will go wrong - see github KeeFox #411 for relevant enhancement request)
-                //     // // Possible regression since v1.4: We used to ignore currentPage entirely for the first
-                //     // // page of a submission, now we might try to give preference to page 1 fields (though total
-                //     // // relevance score shouldn't be shifted by enough to affect otherwise well-matched fields)
-                //     // tabState.currentPage = 1;
-                //     // tabState.maximumPage = maximumPageCount;
-                //     // this.Logger.debug("currentPage is: " + tabState.currentPage);
-                //     // this.Logger.debug("maximumPage is: " + tabState.maximumPage);
-                // }
-
                 // Default auto-fill behaviour depends upon whether this is automatic or
                 // manual, the corresponding user "automatic" option, if there are one or many matches
                 // and the user option to prevent automatic fill due to multiple matches
@@ -1243,6 +1419,10 @@ export class FormFilling {
                 if (!isMatchedLoginRequest || !this.config.manualSubmitOverrideProhibited) {
                     if (matchingLogin.alwaysAutoSubmit) action.submit = true;
                     if (matchingLogin.neverAutoSubmit) action.submit = false;
+                }
+                if (weakUsernameMatch) {
+                    action.submit = false;
+                    matchResult.cannotAutoSubmitForm = true;
                 }
 
                 // Never auto-fill a hidden login form: wait for a user interaction that might reveal it
@@ -1277,18 +1457,21 @@ export class FormFilling {
                         punishWrongIDAndName:
                             features.indexOf("KPRPC_FIELD_DEFAULT_NAME_AND_ID_EMPTY") >= 0
                     };
+                    const stepFields = Entry.fieldsForStep(
+                        matchingLogin,
+                        matchingLogin.matchedStep
+                    );
                     const lastFilledOther = this.fillManyFormFields(
                         otherFields,
-                        matchingLogin.fields.filter(f => f.type !== "password"),
-                        -1,
+                        stepFields.filter(f => f.type !== "password"),
                         scoreConfig,
                         automated,
-                        fieldHintForm
+                        fieldHintForm,
+                        matchResult.usernameIndexArray[matchResult.mostRelevantFormIndex]
                     );
                     const lastFilledPasswords = this.fillManyFormFields(
                         passwordFields,
-                        matchingLogin.fields.filter(f => f.type === "password"),
-                        -1,
+                        stepFields.filter(f => f.type === "password"),
                         scoreConfig,
                         automated,
                         fieldHintForm
@@ -1302,6 +1485,15 @@ export class FormFilling {
                         submitTargetNeighbour = lastFilledOther[0].DOMelement;
                     }
                     this.formSaving.updateMatchResult(matchResult);
+
+                    const filledCount =
+                        (lastFilledOther?.length ?? 0) + (lastFilledPasswords?.length ?? 0);
+                    if (filledCount > 0) {
+                        this.reportEntryFilled(
+                            matchingLogin,
+                            isMatchedLoginRequest || !!matchResult.mustAutoFillForm
+                        );
+                    }
                 }
             }
         }
@@ -1320,35 +1512,6 @@ export class FormFilling {
             }
         }
 
-        // If this form fill is the non-final page of a multi-page login process we record the
-        // UUID and dbFilename. We also enable auto-submit in some circumstances
-        //TODO:5: #6: multi-page
-        // if (matchResult.UUID != undefined && matchResult.UUID != null && matchResult.UUID != "")
-        // {
-        //     if (tabState.currentPage > 0 && tabState.currentPage < tabState.maximumPage)
-        //     {
-        //         if (matchResult.UUID)
-        //         {
-        //             this.Logger.debug("Setting UUID to: " + matchResult.UUID);
-        //             tabState.UUID = matchResult.UUID;
-        //         }
-        //         if (matchResult.dbFileName)
-        //         {
-        //             this.Logger.debug("Setting dbFileName to: " + matchResult.dbFileName);
-        //             tabState.dbFileName = matchResult.dbFileName;
-        //         }
-
-        //         // We force auto submit for all multi-page entries that have been triggered
-        //         // by a one-click or matched login user selection, provided that operation
-        //         // has not already been marked complete by the onFormSubmitHandler in formsSaveTab.js
-        //         if (tabState.userRecentlyDemandedAutoSubmit)
-        //         {
-        //             tabState.forceAutoSubmit = true;
-        //             this.Logger.debug("Set forceAutoSubmit to: true");
-        //         }
-        //     }
-        // }
-
         if (
             !matchResult.cannotAutoSubmitForm &&
             (action.submit || matchResult.mustAutoSubmitForm) &&
@@ -1356,7 +1519,7 @@ export class FormFilling {
             mayAutoSubmitForm(passwordlessLogin || fieldHintForm, isMatchedLoginRequest)
         ) {
             this.Logger.info("Auto-submitting form...");
-            this.submitForm(form, submitTargetNeighbour);
+            this.submitForm(form, submitTargetNeighbour, matchingLogin);
         } else if (isMatchedLoginRequest) {
             this.Logger.debug("Matched entry request is not being auto-submitted.");
         } else {
@@ -1372,10 +1535,51 @@ export class FormFilling {
         }
     }
 
+    // True when the sign-in flow says Kee must fill this form without submitting it: its limit on
+    // automatic submits is reached, or Kee already auto-submitted this same form a moment ago and the
+    // site is showing it again.
+    private autoSubmitHeldBack(
+        passwordFields: MatchedField[],
+        otherFields: MatchedField[]
+    ): boolean {
+        if (this.flowHint.autoSubmitLimitReached) {
+            this.Logger.info(
+                "Kee has already submitted this sign-in several times, so this form is filled but not submitted"
+            );
+            return true;
+        }
+        const signature = this.formSignatureOfFields(passwordFields, otherFields);
+        if ((this.flowHint.priorAutoSubmits ?? []).some(p => p.formSignature === signature)) {
+            this.Logger.info(
+                "Kee submitted this form a moment ago and the site is showing it again, so it is filled but not submitted"
+            );
+            return true;
+        }
+        return false;
+    }
+
+    // The same inputs formSaving uses for the signature of a submitted form: a scan that keeps empty
+    // password fields and the visible fields of the form.
+    private formSignatureOfFields(
+        passwordFields: MatchedField[],
+        otherFields: MatchedField[]
+    ): string {
+        return formSignatureOf(
+            [...(passwordFields ?? []), ...(otherFields ?? [])],
+            el => this.formUtils.isDOMElementVisible(el)
+        );
+    }
+
     sortMatchedEntries(entries: Entry[]): Entry[] {
         return entries
             .map(e => new Entry({ ...e }))
             .sort((a, b) => b.relevanceScore - a.relevanceScore);
+    }
+
+    // Moves the entry the sign-in flow chose to the front and marks it. The others keep their order.
+    flagFlowEntry(orderedEntries: Entry[], chosen: Entry): Entry[] {
+        const flagged = new Entry({ ...chosen, isFlowMatch: true });
+        return [flagged, ...orderedEntries.filter(e => e !== chosen)];
     }
 
     flagUserPreferredEntry(orderedEntries: Entry[]): Entry[] {
@@ -1728,10 +1932,33 @@ export class FormFilling {
         }
     }
 
+    // Tells the background which entry was filled into this frame. Never contains a field value.
+    private reportEntryFilled(entry: Entry, manual: boolean) {
+        try {
+            this.myPort.postMessage({
+                entryFilled: {
+                    url: window.document.URL,
+                    uuid: entry.uuid,
+                    dbFileName: entry.database.fileName,
+                    manual
+                }
+            } as AddonMessage);
+        } catch (ex) {
+            this.Logger.debug("Could not report the filled entry: " + ex);
+        }
+    }
+
     // Submit a form
-    private submitForm(form: HTMLFormElement, submitTargetNeighbour: HTMLElement) {
+    private submitForm(form: HTMLFormElement, submitTargetNeighbour: HTMLElement, entry: Entry | null) {
         const submitElement = this.findSubmitButton(form, submitTargetNeighbour);
 
+        // Kee's own submit is reported before the save handlers are removed, so it is not lost.
+        if (entry) {
+            this.formSaving.reportAutoSubmit(form, {
+                uuid: entry.uuid,
+                dbFileName: entry.database.fileName
+            });
+        }
         // Avoid searching for matching passwords upon auto-submission
         this.formSaving.removeAllSubmitHandlers();
 
@@ -1770,7 +1997,6 @@ export class FormFilling {
         entry: Entry,
         passwordFields: MatchedField[],
         otherFields: MatchedField[],
-        currentPage: number,
         formVisible: boolean,
         scoreConfig: FieldMatchScoreConfig,
         visibleFieldCache: VisibleFieldCache
@@ -1804,7 +2030,6 @@ export class FormFilling {
             "other",
             otherFields,
             entry.fields.filter(f => f.type !== "password"),
-            currentPage,
             scoreConfig,
             visibleFieldCache.other
         );
@@ -1812,7 +2037,6 @@ export class FormFilling {
             "password",
             passwordFields,
             entry.fields.filter(f => f.type === "password"),
-            currentPage,
             scoreConfig,
             visibleFieldCache.password
         );
@@ -1921,7 +2145,6 @@ export class FormFilling {
         debugName: string,
         matchedFields: MatchedField[],
         entryFields: Field[],
-        currentPage: number,
         scoreConfig: FieldMatchScoreConfig,
         visibleFieldMap: boolean[]
     ): [number, boolean[]] {
@@ -1946,7 +2169,6 @@ export class FormFilling {
                 const fmScore = this.calculateFieldMatchScore(
                     matchedFields[i],
                     entryFields[j],
-                    currentPage,
                     scoreConfig,
                     visibleFieldMap[i]
                 );

@@ -40,12 +40,24 @@ export function withStandardFields(fields: Field[]): Field[] {
     return result;
 }
 
-export function supplementEntryState(entry: Entry, saveState: SaveState, urls?: string[]) {
+export interface SupplementOptions {
+    // Whether the submitted sign-in steps are kept on the entry's fields. Only a new entry takes them.
+    // The v1 writer ignores step, so no session check is needed here.
+    keepSubmittedSteps?: boolean;
+}
+
+export function supplementEntryState(
+    entry: Entry,
+    saveState: SaveState,
+    urls?: string[],
+    options: SupplementOptions = {}
+) {
     const sd = saveState.submittedData;
     const submittedFields = sd ? sd.fields : [];
     const newFields = reconcileFieldLists(
         withStandardFields(JSON.parse(JSON.stringify(entry.fields))),
-        submittedFields
+        submittedFields,
+        { keepSubmittedSteps: options.keepSubmittedSteps === true }
     );
     // The fields are always taken from the reconciled list, so the added standard fields also reach
     // an entry that has no submitted data (editing an existing entry without a new form submission).

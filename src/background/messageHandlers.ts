@@ -22,6 +22,15 @@ import { ContextInserter, isKeeExtensionSender } from "./contextInsert";
 import { sanitiseAnchor } from "./floatingPopup";
 import { checkFillTarget } from "./popupTarget";
 import { classifySubmission, shouldWithdrawPending, updateTargetOf } from "./submittedDataClassifier";
+import { entryKey, hintForEntries, signInFlow } from "./signInFlow";
+import type { SubmitStepInfo } from "../common/signInFlowTypes";
+import type { SubmittedData } from "../common/SubmittedData";
+import {
+    passwordOf,
+    usernameOf,
+    withCarriedUsername,
+    withSubmittedSteps
+} from "../common/submittedLogin";
 
 
 // Generates from the site's rules. If that is not possible, the default (first) profile is used
@@ -44,6 +53,95 @@ async function generateForSiteRules(tabUrl: string, pageRulesText: string | unde
 const contextInserter = new ContextInserter(contextTargets, (tabId, frameId) =>
     kee.tabStates.get(tabId)?.framePorts.get(frameId)
 );
+
+// Sign-in flow bookkeeping. Callers check configManager.current.rememberSignInFlow first. The frame's
+// URL comes from the browser, never from the message. No helper logs a username or a field value.
+
+// Records a fill only when the page is filling an entry this frame was offered in its last answer.
+function recordEntryFilled(port: chrome.runtime.Port, filled: NonNullable<AddonMessage["entryFilled"]>) {
+    const tabId = port.sender.tab.id;
+    const frame = kee.tabStates.get(tabId)?.frames.get(port.sender.frameId);
+    if (!frame?.offeredEntryKeys.has(entryKey(filled.uuid, filled.dbFileName))) {
+        KeeLog.debug("Ignored a fill of an entry that was not offered to this frame");
+        return;
+    }
+    signInFlow.entryFilled(
+        tabId,
+        port.sender.url,
+        { uuid: filled.uuid, dbFileName: filled.dbFileName },
+        filled.manual ? "chosen" : "filled"
+    );
+}
+
+// Runs before any await in the submit handler, so the step is recorded even if the save offer waits.
+// A username counts only when the submit was trusted. An untrusted submit is still offered for save.
+function recordSubmittedStep(
+    port: chrome.runtime.Port,
+    submitted: SubmittedData,
+    submitStep: SubmitStepInfo
+) {
+    const value = usernameOf(submitted.fields);
+    const username =
+        value && value.trim().length > 0 && submitStep.trusted
+            ? {
+                  value,
+                  origin: submitStep.usernameOrigin ?? ("typed" as const),
+                  locator: submitStep.usernameLocator
+              }
+            : undefined;
+    signInFlow.stepSubmitted(
+        port.sender.tab.id,
+        port.sender.url,
+        {
+            url: submitted.url,
+            formSignature: submitStep.formSignature,
+            roles: submitStep.roles,
+            filledEntry: submitStep.filledEntry,
+            autoSubmitted: submitStep.autoSubmitted
+        },
+        username
+    );
+}
+
+// The page submitted what Kee filled. A password role completes the sign-in.
+function recordFilledLoginStep(
+    port: chrome.runtime.Port,
+    filled: { url: string; username?: string },
+    submitStep: SubmitStepInfo
+) {
+    const tabId = port.sender.tab.id;
+    const value = filled.username;
+    const username =
+        value && value.trim().length > 0 && (submitStep.trusted || submitStep.autoSubmitted)
+            ? { value, origin: "filled" as const }
+            : undefined;
+    signInFlow.stepSubmitted(
+        tabId,
+        port.sender.url,
+        {
+            url: filled.url,
+            formSignature: submitStep.formSignature,
+            roles: submitStep.roles,
+            filledEntry: submitStep.filledEntry,
+            autoSubmitted: submitStep.autoSubmitted
+        },
+        username
+    );
+    if (submitStep.roles.includes("password")) signInFlow.completed(tabId);
+}
+
+// Asks every frame of the tab to run form detection again. A dead port is skipped.
+function postDetectFormsToTab(tabId: number) {
+    kee.tabStates.get(tabId)?.framePorts.forEach(port => {
+        try {
+            port.postMessage({
+                action: Action.DetectForms
+            });
+        } catch (e) {
+            KeeLog.debug("Skipped a frame port that is no longer connected");
+        }
+    });
+}
 
 // callbacks for messaging / ports
 
@@ -226,11 +324,11 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
         kee.launchLoginEditor(msg.loginEditor.uuid, msg.loginEditor.DBfilename);
     }
     if (msg.action === Action.DetectForms) {
-        kee.tabStates.get(popupTabId)?.framePorts.forEach(port => {
-            port.postMessage({
-                action: Action.DetectForms
-            });
-        }, this);
+        postDetectFormsToTab(popupTabId);
+    }
+    if (msg.action === Action.ForgetSignInFlow) {
+        signInFlow.forget(popupTabId);
+        postDetectFormsToTab(popupTabId);
     }
 }
 
@@ -266,6 +364,10 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         }
     }
 
+    if (msg.entryFilled && configManager.current.rememberSignInFlow) {
+        recordEntryFilled(this, msg.entryFilled);
+    }
+
     if (msg.findMatches) {
         kee.tabStates.get(this.sender.tab.id).frames.get(this.sender.frameId).entries = [];
         // The context menu may be listing entries from this frame's previous page
@@ -284,11 +386,26 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         const visible = result?.filter(
             e => !isHiddenByExpiry(e, configManager.current.expiredEntriesMode, Date.now())
         );
+        // The offered set is replaced on every answer, so a fill can only use this answer's entries.
+        const offeredFrame = kee.tabStates.get(this.sender.tab.id)?.frames.get(this.sender.frameId);
+        if (offeredFrame) {
+            offeredFrame.offeredEntryKeys = new Set(
+                (visible ?? []).map(e => entryKey(e.uuid, e.database?.fileName))
+            );
+        }
+        // Computed after the search so that steps submitted while it ran are included.
+        const flowHint = configManager.current.rememberSignInFlow
+            ? hintForEntries(
+                  signInFlow.hintFor(this.sender.tab.id, this.sender.url),
+                  visible
+              )
+            : undefined;
         // The page may have navigated away (closing its port) while we waited for the search
         try {
             this.postMessage({
                 isForegroundTab: this.sender.tab.id === kee.foregroundTabId,
-                findMatchesResult: visible
+                findMatchesResult: visible,
+                flowHint
             } as AddonMessage);
         } catch (e) {
             KeeLog.debug("Page port closed before the search result could be delivered");
@@ -319,6 +436,18 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         if (this.sender.tab.id === kee.foregroundTabId) commandManager.setupContextMenuItems();
     }
     if (msg.filledLoginSubmitted) {
+        const rememberFlow = configManager.current.rememberSignInFlow;
+        if (msg.submitStep && rememberFlow) {
+            recordFilledLoginStep(this, msg.filledLoginSubmitted, msg.submitStep);
+        }
+        // A filled submit may not carry the username itself (a password-only step), so the username
+        // from the sign-in flow is used when there is one.
+        const filled = rememberFlow && !msg.filledLoginSubmitted.username
+            ? {
+                  ...msg.filledLoginSubmitted,
+                  username: signInFlow.usernameFor(this.sender.tab.id, this.sender.url)?.value
+              }
+            : msg.filledLoginSubmitted;
         // The user submitted the credentials Kee filled in. If that completes a pending offer for the
         // same site and username (an earlier mistyped attempt), the stale offer is withdrawn.
         const state = kee.persistentTabStates.get(this.sender.tab.id);
@@ -326,14 +455,36 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
             state.items = state.items.filter(
                 item =>
                     item.itemType !== "submittedData" ||
-                    !shouldWithdrawPending(item.submittedData, msg.filledLoginSubmitted)
+                    !shouldWithdrawPending(item.submittedData, filled)
             );
             kee.configureBrowserActionIcon();
         }
     }
     if (msg.submittedData) {
+        const tabId = this.sender.tab.id;
+        const rememberFlow = configManager.current.rememberSignInFlow;
+        if (msg.submitStep && rememberFlow) {
+            recordSubmittedStep(this, msg.submittedData, msg.submitStep);
+        }
+        // A password submitted without a username takes the username from an earlier step of the
+        // same sign-in. The incoming message object is not changed.
+        const carried = rememberFlow ? signInFlow.usernameFor(tabId, this.sender.url) : undefined;
+        const merged =
+            !!carried &&
+            !usernameOf(msg.submittedData.fields) &&
+            !!passwordOf(msg.submittedData.fields);
+        // The steps of a merged submit come from the flow: the carried username keeps its step and the
+        // password fields take the step just recorded. The steps are stored whatever the setting is.
+        const submitted = merged
+            ? withSubmittedSteps(
+                  withCarriedUsername(msg.submittedData, carried),
+                  carried.step,
+                  signInFlow.flowFor(tabId)?.stepCount ?? 0
+              )
+            : msg.submittedData;
+
         const classification = await classifySubmission({
-            submitted: msg.submittedData,
+            submitted,
             databaseIsOpen:
                 kee.store.state.KeePassDatabases.length > 0 && kee.store.state.connected,
             findLogins: url => kee.findLogins(url, null, null, null, null, null)
@@ -342,7 +493,8 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         if (classification.kind === "ignore") return;
         // Credentials that already exist need no offer, and they supersede an earlier one.
         if (classification.kind === "known") {
-            const state = kee.persistentTabStates.get(this.sender.tab.id);
+            if (merged) signInFlow.completed(tabId);
+            const state = kee.persistentTabStates.get(tabId);
             if (state) {
                 state.items = state.items.filter(item => item.itemType !== "submittedData");
             }
@@ -354,13 +506,18 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         // incoming message object unchanged.
         const submittedData =
             classification.kind === "passwordChanged"
-                ? { ...msg.submittedData, updateTarget: updateTargetOf(classification.target) }
-                : msg.submittedData;
+                ? { ...submitted, updateTarget: updateTargetOf(classification.target) }
+                : submitted;
+
+        // A username-only step of a sign-in in progress is offered quietly. The popup still lists it,
+        // but it raises no notification and does not light the badge. A password submit replaces it.
+        const quiet = rememberFlow && !passwordOf(submitted.fields) && !!signInFlow.flowFor(tabId);
 
         const persistentItem = {
             itemType: "submittedData" as const,
             submittedData,
-            creationDate: new Date()
+            creationDate: new Date(),
+            ...(quiet && { quiet: true })
         };
 
         if (!kee.persistentTabStates.get(this.sender.tab.id)) {
@@ -385,7 +542,7 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         // operation being submitted to the website.
         if (kee.store.state.entryUpdateStartedAtTimestamp >= Date.now() - 90000) return;
 
-        if (configManager.current.notificationCountSavePassword < 10) {
+        if (!quiet && configManager.current.notificationCountSavePassword < 10) {
             chrome.notifications.create({
                 type: "basic",
                 iconUrl: chrome.runtime.getURL("/assets/images/128.png"),

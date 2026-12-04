@@ -10,6 +10,14 @@ import { ExpiryChange, expiryDtoValue } from "../expiry";
 
 // Although we use uuids for Fields and possibly Locators, we don't allow them to exist outside of their parent entry.
 
+// A sign-in step of a multi-step entry and the indexes (into Entry.fields) of its fields. The
+// "unassigned" group holds the fields that have no usable step number.
+export type StepGroup = { step: number | "unassigned"; fieldIndexes: number[] };
+
+function isStepNumber(step: unknown): step is number {
+    return Number.isInteger(step) && (step as number) > 0;
+}
+
 export class Entry {
     // array of URL strings (normally just one is needed
     // but a given entry can be associated with more than one site
@@ -71,6 +79,11 @@ export class Entry {
     formIndex: number;
     entryIndex: number;
     isPreferredMatch?: boolean;
+    // Set on the page's copies when an earlier step of this sign-in chose this entry
+    isFlowMatch?: boolean;
+    // The step of this entry that matched the page's form, or "all" for the whole entry. Set on the
+    // page's per-form copies only.
+    matchedStep?: number | "all";
 
     constructor(e: Partial<Entry>) {
         this.alwaysAutoFill = e.alwaysAutoFill || false;
@@ -95,6 +108,8 @@ export class Entry {
         this.formIndex = e.formIndex;
         this.entryIndex = e.entryIndex;
         this.isPreferredMatch = e.isPreferredMatch;
+        this.isFlowMatch = e.isFlowMatch;
+        this.matchedStep = e.matchedStep;
     }
 
     // Returns the server's breach flag if it is a boolean, otherwise undefined. null and an absent
@@ -122,6 +137,54 @@ export class Entry {
         return entry.fields.find(f => f.type === "password");
     }
 
+    // Groups the fields of a multi-step entry by their step. An entry has several steps when its
+    // fields carry more than one distinct positive step number. Fields without a usable step go in
+    // a final "unassigned" group, if there is one. Returns [] for an entry with at most one step.
+    public static stepGroups(entry: Entry): StepGroup[] {
+        const steps = [...new Set(entry.fields.map(f => f.step).filter(isStepNumber))].sort(
+            (a, b) => a - b
+        );
+        if (steps.length <= 1) return [];
+
+        const groups: StepGroup[] = steps.map(step => ({
+            step,
+            fieldIndexes: entry.fields.reduce<number[]>(
+                (indexes, f, i) => (f.step === step ? [...indexes, i] : indexes),
+                []
+            )
+        }));
+        const unassigned = entry.fields.reduce<number[]>(
+            (indexes, f, i) => (isStepNumber(f.step) ? indexes : [...indexes, i]),
+            []
+        );
+        if (unassigned.length > 0) groups.push({ step: "unassigned", fieldIndexes: unassigned });
+        return groups;
+    }
+
+    public static isMultiStep(entry: Entry): boolean {
+        return Entry.stepGroups(entry).length > 0;
+    }
+
+    // The number of numbered steps. Zero for a single-step entry, whatever its unassigned fields.
+    public static stepCount(entry: Entry): number {
+        return Entry.stepGroups(entry).filter(g => g.step !== "unassigned").length;
+    }
+
+    // The fields to fill or match for one step. A numbered step's group also includes the unassigned
+    // fields, so data written by older tools is not left out. "all", no step and a single-step entry
+    // give every field. So does a step number the entry does not have. The entry's field order is kept.
+    public static fieldsForStep(entry: Entry, matchedStep: number | "all" | undefined): Field[] {
+        const groups = Entry.stepGroups(entry);
+        if (matchedStep === undefined || matchedStep === "all" || groups.length === 0) {
+            return entry.fields;
+        }
+        const numbered = groups.find(g => g.step === matchedStep);
+        if (!numbered) return entry.fields;
+        const unassigned = groups.find(g => g.step === "unassigned");
+        const indexes = new Set([...numbered.fieldIndexes, ...(unassigned?.fieldIndexes ?? [])]);
+        return entry.fields.filter((_, i) => indexes.has(i));
+    }
+
     // Returns the server's expiry time if it is a string that Date.parse accepts, otherwise undefined.
     // An absent value is not logged; any other invalid value is logged as a warning.
     public static parseExpiryTime(value: unknown): string | undefined {
@@ -133,16 +196,11 @@ export class Entry {
 
     public static fromKPRPCEntryDTO(entryDto: EntryDto, db: DatabaseSummary) {
         const sortedFields: Field[] = [];
-        let maximumPage = 1;
         const usernameIndex = entryDto.formFieldList.findIndex(
             f => f.type === FormFieldTypeDTO.username
         );
 
-        const unsortedFields = entryDto.formFieldList.map(f => {
-            if (f.page > maximumPage) maximumPage = f.page;
-
-            return Field.fromKPRPCFieldDTO(f);
-        });
+        const unsortedFields = entryDto.formFieldList.map(f => Field.fromKPRPCFieldDTO(f));
         const firstPasswordIndex = unsortedFields.findIndex(f => f.type === "password");
 
         if (usernameIndex > -1) {

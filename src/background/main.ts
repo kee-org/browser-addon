@@ -14,6 +14,7 @@ import { pageStateOf } from "./pageState";
 import { floatingPopup } from "./floatingPopupInstance";
 import { getPasskeyManager, passkeyScripting } from "./passkeys/passkeyDeps";
 import { ensurePasskeyScriptsRegistered } from "./passkeys/registerContentScripts";
+import { signInFlow } from "./signInFlow";
 
 // only on dev mode
 if (import.meta.hot) {
@@ -67,6 +68,12 @@ async function ensureStarted() {
         await showReleaseNotesAfterUpdate();
         await getPasskeyManager().restoreAfterRestart();
         await syncPasskeyScripts();
+        // Before initialised resolves, so no page port is processed until restored flows are back.
+        try {
+            await signInFlow.restore();
+        } catch (e) {
+            KeeLog.warn("Could not restore sign-in flows", e);
+        }
         resolveInitialised(await kee.init());
         hasInitialised = true;
         configManager.addChangeListener(() => {
@@ -286,6 +293,8 @@ chrome.windows.onRemoved.addListener(windowId => getPasskeyManager().onWindowRem
 // The floating popup closes with its window, its page's tab, and when the user moves elsewhere
 chrome.windows.onRemoved.addListener(windowId => void floatingPopup.onWindowRemoved(windowId));
 chrome.tabs.onRemoved.addListener(tabId => void floatingPopup.onTabRemoved(tabId));
+
+chrome.tabs.onRemoved.addListener(tabId => signInFlow.tabClosed(tabId));
 
 chrome.idle.setDetectionInterval(userBusySeconds);
 chrome.idle.onStateChanged.addListener(status => {

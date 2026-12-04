@@ -71,7 +71,7 @@ async function storedExpiredEntriesMode(page: Page): Promise<string | null> {
 async function storedConfigValue(page: Page, key: string): Promise<unknown> {
     return page.evaluate(async (name: string) => {
         const count = (await chrome.storage.local.get("keeConfigPageCount"))["keeConfigPageCount"] as number;
-        if (!count) return null;
+        if (!count) return undefined;
         let text = "";
         for (let i = 0; i < count; i++) {
             text += (await chrome.storage.local.get("keeConfigPage" + i))["keeConfigPage" + i] ?? "";
@@ -79,7 +79,7 @@ async function storedConfigValue(page: Page, key: string): Promise<unknown> {
         try {
             return JSON.parse(text)[name] ?? null;
         } catch {
-            return null;
+            return undefined;
         }
     }, key);
 }
@@ -515,6 +515,25 @@ export class E2ESession {
         return this.browser?.targets() ?? [];
     }
 
+    // A real (trusted) left click at a point in the popup that chrome.action.openPopup() opened. Puppeteer
+    // does not expose that popup as a page, so the mouse events go through the popup target's DevTools
+    // session. The point is in the popup's viewport coordinates.
+    async clickInActionPopup(point: { x: number; y: number }): Promise<void> {
+        const target = await waitFor(
+            () => this.browser.targets().find(t => t.url() === `chrome-extension://${this.extensionId}${POPUP_PATH}`),
+            { description: "the action popup to open" }
+        );
+        const cdp = await target.createCDPSession();
+        try {
+            const at = { x: point.x, y: point.y, button: "left" as const, clickCount: 1 };
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+            await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+        } finally {
+            await cdp.detach().catch(() => undefined);
+        }
+    }
+
     // The URLs of every open browser target (pages, workers, popups).
     browserTargetUrls(): string[] {
         return this.browser.targets().map(t => t.url());
@@ -602,7 +621,7 @@ export class E2ESession {
             });
             await page.waitForSelector("#pref_expiredEntriesMode_desc", { timeout: 15000 });
             await page.select("#pref_expiredEntriesMode_desc", mode);
-            await waitFor(async () => (await storedExpiredEntriesMode(page)) === mode, {
+            await waitFor(async () => (await storedConfigValue(page, "expiredEntriesMode")) === mode, {
                 description: `the stored expired-entries mode to be "${mode}"`
             });
         } finally {
@@ -623,6 +642,25 @@ export class E2ESession {
             if (checked !== on) await page.click("#pref_alwaysOpenFloatingPopup_label");
             await waitFor(async () => (await storedConfigValue(page, "alwaysOpenFloatingPopup")) === on, {
                 description: `the stored alwaysOpenFloatingPopup to be ${on}`
+            });
+        } finally {
+            await page.close().catch(() => undefined);
+        }
+    }
+
+    // Turns "When Kee chooses a form" on the settings page to Fill and submit (on) or Fill (off), as a
+    // user does, and waits until autoSubmitForms is in storage. Call it before the pages whose
+    // behaviour it changes are opened.
+    async setAutoSubmitForms(on: boolean): Promise<void> {
+        const page = await this.browser.newPage();
+        try {
+            await page.goto(`chrome-extension://${this.extensionId}${SETTINGS_PATH}`, {
+                waitUntil: "domcontentloaded"
+            });
+            await page.waitForSelector("#pref_when_kee_chooses_standard_form_desc", { timeout: 15000 });
+            await page.select("#pref_when_kee_chooses_standard_form_desc", on ? "FillAndSubmit" : "Fill");
+            await waitFor(async () => (await storedConfigValue(page, "autoSubmitForms")) === on, {
+                description: `the stored auto-submit setting to be ${on}`
             });
         } finally {
             await page.close().catch(() => undefined);

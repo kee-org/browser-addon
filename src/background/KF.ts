@@ -5,6 +5,7 @@ import { NetworkAuth } from "./NetworkAuth";
 import { NativeNotification } from "./NativeNotification";
 import { commandManager } from "./commands";
 import { fieldHints } from "./fieldHints";
+import { signInFlow } from "./signInFlow";
 import { pageMutationOf, pageStateOf } from "./pageState";
 import {
     browserPopupMessageHandler,
@@ -47,6 +48,17 @@ import { generatorLaunches, GENERATOR_CONNECT_WAIT_MS, waitUntil } from "./gener
 import { matchesLaunches } from "./matchesLaunch";
 import type { PopupPortInfo } from "./popupTarget";
 import { isStartupComplete, startupComplete } from "./startup";
+
+// Order-insensitive comparison of the database file names.
+function sameFileNames(a: { fileName: string }[], b: { fileName: string }[]): boolean {
+    const namesA = new Set(a.map(db => db.fileName));
+    const namesB = new Set(b.map(db => db.fileName));
+    if (namesA.size !== namesB.size) return false;
+    for (const name of namesA) {
+        if (!namesB.has(name)) return false;
+    }
+    return true;
+}
 
 class Kee {
     tabStates: Map<number, TabState>;
@@ -451,7 +463,7 @@ class Kee {
             this.persistentTabStates
                 .get(this.foregroundTabId)
                 .items.forEach(item => {
-                    if (item.itemType === "submittedData") {
+                    if (item.itemType === "submittedData" && !item.quiet) {
                         actionConfig.saveAvailable = true;
                     }
                 });
@@ -505,6 +517,7 @@ class Kee {
         this.store.updateConnectedKeeVaultDesktop(false);
         this.store.updateCurrentSearchTerm(null);
         this.store.updateSearchResults(null);
+        signInFlow.clearAll();
 
         try {
             this.refreshFormStatus(Action.ResetForms);
@@ -547,6 +560,13 @@ class Kee {
         this.store.updateConnected(true);
         this.store.updateConnectedWebsocket(this.KeePassRPC.websocketSessionManagerIsActive);
         this.store.updateConnectedKeeVaultDesktop(this.KeePassRPC.websocketServerIsKeeVault);
+        // Entry references in a flow go stale when the set of open databases changes. Refreshes
+        // after a save keep the same set, so they must not reset the flows.
+        // After a restart the store is empty until the first refresh, so restored flows survive that refresh.
+        const previousDatabases = this.store.state.KeePassDatabases;
+        if (previousDatabases.length > 0 && !sameFileNames(previousDatabases, newDatabases)) {
+            signInFlow.clearAll();
+        }
         this.store.updateKeePassDatabases(newDatabases);
         fieldHints.clear();
         this.store.updateActiveKeePassDatabaseIndex(newDatabaseActiveIndex);

@@ -160,7 +160,6 @@ describe("FormFilling with field hints", () => {
         (ff as any).fillManyFormFields(
             formFields,
             dataFields,
-            -1,
             { punishWrongIDAndName: false },
             false,
             true
@@ -179,7 +178,6 @@ describe("FormFilling with field hints", () => {
         (ff as any).fillManyFormFields(
             formFields,
             [field("user", "", "someone")],
-            -1,
             { punishWrongIDAndName: false },
             false
         );

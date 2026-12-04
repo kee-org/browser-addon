@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { Entry } from "../common/model/Entry";
 import { Field } from "../common/model/Field";
 import type { SubmittedData } from "../common/SubmittedData";
-import { classifySubmittedLogin } from "../common/submittedLogin";
+import {
+    classifySubmittedLogin,
+    usernameOf,
+    withCarriedUsername,
+    withSubmittedSteps
+} from "../common/submittedLogin";
 
 const userField = (value: string) => new Field({ name: "Username", value, type: "text" });
 const passField = (value: string) => new Field({ name: "Password", value, type: "password" });
@@ -164,5 +169,139 @@ describe("classifySubmittedLogin", () => {
     it("a password that merely contains mask characters is not treated as masked", () => {
         const sd = submitted([userField("alice"), passField("pa*ss")]);
         expect(classifySubmittedLogin(sd, []).kind).toBe("new");
+    });
+});
+
+describe("withCarriedUsername", () => {
+    const carried = {
+        value: "alice",
+        step: 1,
+        site: "login.example.com",
+        locator: { id: "user", name: "username", type: "email", autocomplete: ["username"] }
+    };
+
+    it("puts the carried username first, then the password", () => {
+        const sd = submitted([passField("hunter2")]);
+        const merged = withCarriedUsername(sd, carried);
+        expect(merged.fields.map(f => f.type)).toEqual(["text", "password"]);
+        expect(usernameOf(merged.fields)).toBe("alice");
+        expect(merged.fields[1].value).toBe("hunter2");
+    });
+
+    it("builds the username field with the carried locator", () => {
+        const merged = withCarriedUsername(submitted([passField("hunter2")]), carried);
+        const username = merged.fields[0];
+        expect(username.name).toBe("Username");
+        expect(username.locators).toHaveLength(1);
+        expect(username.locators[0]).toMatchObject({
+            id: "user",
+            name: "username",
+            type: "email",
+            autocompleteValues: ["username"]
+        });
+    });
+
+    it("defaults the locator type to text when the summary has none", () => {
+        const merged = withCarriedUsername(submitted([passField("hunter2")]), {
+            value: "alice",
+            step: 1,
+            site: "login.example.com"
+        });
+        expect(merged.fields[0].locators[0]).toMatchObject({ id: "", name: "", type: "text" });
+    });
+
+    it("records where the username came from", () => {
+        const merged = withCarriedUsername(submitted([passField("hunter2")]), carried);
+        expect(merged.usernameCarriedFrom).toEqual({ site: "login.example.com", step: 1 });
+    });
+
+    it("drops an empty text field so only the carried username is a text field", () => {
+        const sd = submitted([userField(""), passField("hunter2")]);
+        const merged = withCarriedUsername(sd, carried);
+        expect(merged.fields.filter(f => f.type === "text")).toHaveLength(1);
+        expect(usernameOf(merged.fields)).toBe("alice");
+    });
+
+    it("does not mutate the input", () => {
+        const sd = submitted([passField("hunter2")]);
+        const before = JSON.stringify(sd);
+        const merged = withCarriedUsername(sd, carried);
+        expect(JSON.stringify(sd)).toBe(before);
+        expect(sd.fields).toHaveLength(1);
+        expect(sd.usernameCarriedFrom).toBeUndefined();
+        expect(merged).not.toBe(sd);
+        expect(merged.fields).not.toBe(sd.fields);
+    });
+
+    it("keeps the other submitted fields after the password", () => {
+        const other = new Field({ name: "Remember me", type: "boolean", value: "KEEFOX_CHECKED_FLAG_TRUE" });
+        const merged = withCarriedUsername(submitted([passField("hunter2"), other]), carried);
+        expect(merged.fields.map(f => f.type)).toEqual(["text", "password", "boolean"]);
+    });
+});
+
+describe("classifySubmittedLogin on merged data", () => {
+    const carried = { value: "bob", step: 1, site: "example.com" };
+    const merge = (password: string) =>
+        withCarriedUsername(submitted([passField(password)]), carried);
+
+    it("new: no entries exist for the carried username", () => {
+        expect(classifySubmittedLogin(merge("pw1"), []).kind).toBe("new");
+    });
+
+    it("known: the carried username and password already exist", () => {
+        const sd = merge("pw1");
+        expect(classifySubmittedLogin(sd, [entry("bob", "pw1")]).kind).toBe("known");
+    });
+
+    it("passwordChanged targets the carried account, not the one with the same password", () => {
+        const alice = entry("alice", "pw1");
+        const bob = entry("bob", "pw2");
+        const result = classifySubmittedLogin(merge("pw1"), [alice, bob]);
+        expect(result).toEqual({ kind: "passwordChanged", target: bob });
+    });
+});
+
+describe("withSubmittedSteps", () => {
+    const merged = () =>
+        withCarriedUsername(submitted([passField("hunter2")]), {
+            value: "alice",
+            step: 1,
+            site: "login.example.com"
+        });
+
+    it("gives the carried username its step and the other fields the current step", () => {
+        const result = withSubmittedSteps(merged(), 1, 2);
+        expect(result.fields.map(f => f.step)).toEqual([1, 2]);
+        expect(usernameOf(result.fields)).toBe("alice");
+        expect(result.fields[1].value).toBe("hunter2");
+    });
+
+    it("stamps every field after the username with the current step", () => {
+        const sd = withCarriedUsername(
+            submitted([passField("hunter2"), new Field({ name: "Code", value: "9", type: "text" })]),
+            { value: "alice", step: 1, site: "login.example.com" }
+        );
+        const result = withSubmittedSteps(sd, 1, 3);
+        expect(result.fields.map(f => f.step)).toEqual([1, 3, 3]);
+    });
+
+    it("stamps no steps when the current step is not later than the username's step", () => {
+        expect(withSubmittedSteps(merged(), 2, 2).fields.map(f => f.step)).toEqual([undefined, undefined]);
+        expect(withSubmittedSteps(merged(), 2, 1).fields.map(f => f.step)).toEqual([undefined, undefined]);
+    });
+
+    it("keeps the other submitted data", () => {
+        const result = withSubmittedSteps(merged(), 1, 2);
+        expect(result.url).toBe("https://example.com/login");
+        expect(result.usernameCarriedFrom).toEqual({ site: "login.example.com", step: 1 });
+    });
+
+    it("returns a copy and does not mutate its input", () => {
+        const input = merged();
+        const result = withSubmittedSteps(input, 1, 2);
+        expect(result).not.toBe(input);
+        expect(result.fields).not.toBe(input.fields);
+        expect(input.fields.every(f => f.step === undefined)).toBe(true);
     });
 });

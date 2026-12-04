@@ -8,7 +8,11 @@ export const LOGIN_HOST = "login.example.com";
 export const LOGIN_PORT = 8444;
 export const LOGIN_ORIGIN = `https://${LOGIN_HOST}:${LOGIN_PORT}`;
 
-const PAGES: Record<string, string> = {
+// A page is static markup, or a function of the query string (for the two-step pages, which echo the
+// username from the first step).
+type PageBody = string | ((query: URLSearchParams) => string);
+
+const PAGES: Record<string, PageBody> = {
     // Username and password, the standard case.
     "/login": `<form id="login-form" action="/submitted" method="get">
     <label>Email <input type="text" id="username" name="user" autocomplete="username"></label>
@@ -40,9 +44,71 @@ const PAGES: Record<string, string> = {
     // A login form inside an iframe, so that its frame id is not 0.
     "/framed-login": `<h1>Framed login</h1>
 <iframe id="login-frame" src="/login" width="500" height="300"></iframe>`,
+    // A two-step sign-in, as Google's is. The identifier step posts the username with a GET form to the
+    // password step, which keeps it in a hidden field and has the password input.
+    "/two-step/identifier": `<form id="identifier-form" action="/two-step/password" method="get">
+    <label>Email <input type="text" id="username" name="user" autocomplete="username"></label>
+    <button type="submit">Next</button>
+</form>`,
+    "/two-step/password": query => `<form id="password-form" action="/submitted" method="get">
+    <input type="hidden" id="hidden-user" name="user" value="${escapeHtml(query.get("user") ?? "")}">
+    <label>Password <input type="password" id="password" name="pass" autocomplete="current-password"></label>
+    <button type="submit">Sign in</button>
+</form>`,
+    // The same two steps without a hidden identifier on the password step, as for sites that do not
+    // keep the username in the page.
+    "/two-step/identifier-plain": `<form id="identifier-form" action="/two-step/password-plain" method="get">
+    <label>Email <input type="text" id="username" name="user" autocomplete="username"></label>
+    <button type="submit">Next</button>
+</form>`,
+    "/two-step/password-plain": `<form id="password-form" action="/submitted" method="get">
+    <label>Password <input type="password" id="password" name="pass" autocomplete="current-password"></label>
+    <button type="submit">Sign in</button>
+</form>`,
+    // A three-step bank sign-in: customer number, then a memorable word, then the password. Each step
+    // is its own page with one form, as the bank's is.
+    "/three-step/customer": `<form id="customer-form" action="/three-step/memorable" method="get">
+    <label>Customer number <input type="text" id="customer" name="customer"></label>
+    <button type="submit">Next</button>
+</form>`,
+    "/three-step/memorable": `<form id="memorable-form" action="/three-step/password" method="get">
+    <label>Memorable word <input type="text" id="memorable" name="memorable"></label>
+    <button type="submit">Next</button>
+</form>`,
+    "/three-step/password": `<form id="password-form" action="/submitted" method="get">
+    <label>Password <input type="password" id="password" name="pass" autocomplete="current-password"></label>
+    <button type="submit">Sign in</button>
+</form>`,
+    // The same three fields on one page, for a sign-in that asks for all of them at once.
+    "/three-step/all": `<form id="all-form" action="/submitted" method="get">
+    <label>Customer number <input type="text" id="customer" name="customer"></label>
+    <label>Memorable word <input type="text" id="memorable" name="memorable"></label>
+    <label>Password <input type="password" id="password" name="pass" autocomplete="current-password"></label>
+    <button type="submit">Sign in</button>
+</form>`,
+    // A sign-in that rejects a wrong password. The login form posts to /retry/check, which shows the
+    // same form again (same ids and names) with an error, until the right password is sent.
+    "/retry/login": `<form id="login-form" action="/retry/check" method="get">
+    <label>Email <input type="text" id="username" name="user" autocomplete="username"></label>
+    <label>Password <input type="password" id="password" name="pass" autocomplete="current-password"></label>
+    <button type="submit">Sign in</button>
+</form>`,
+    "/retry/check": query =>
+        query.get("pass") === "right-pass"
+            ? "<p id=\"signed-in\">Signed in</p>"
+            : `<p id="error">Wrong password</p>
+<form id="login-form" action="/retry/check" method="get">
+    <label>Email <input type="text" id="username" name="user" autocomplete="username"></label>
+    <label>Password <input type="password" id="password" name="pass" autocomplete="current-password"></label>
+    <button type="submit">Sign in</button>
+</form>`,
     // Where a submitted form lands.
     "/submitted": "<p id=\"submitted\">Form submitted.</p>"
 };
+
+function escapeHtml(text: string): string {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
 
 function page(body: string): string {
     return `<!DOCTYPE html>
@@ -57,8 +123,19 @@ ${body}
 
 export class LoginSite {
     private server: Server | null = null;
+    private hitCounts = new Map<string, number>();
 
     constructor(private readonly tls: TlsMaterial) {}
+
+    // How many requests the site has received for a path since the last resetHits(). Counts every
+    // request, including a 404, so a test can tell how often the browser actually submitted a form.
+    hits(path: string): number {
+        return this.hitCounts.get(path) ?? 0;
+    }
+
+    resetHits(): void {
+        this.hitCounts.clear();
+    }
 
     async start(): Promise<void> {
         this.server = https.createServer({ key: this.tls.key, cert: this.tls.cert }, (req, res) =>
@@ -81,14 +158,16 @@ export class LoginSite {
     }
 
     private route(req: IncomingMessage, res: ServerResponse): void {
-        const path = (req.url ?? "/").split("?")[0];
-        const body = PAGES[path];
+        const url = new URL(req.url ?? "/", LOGIN_ORIGIN);
+        this.hitCounts.set(url.pathname, this.hits(url.pathname) + 1);
+        const body = PAGES[url.pathname];
         if (req.method !== "GET" || body === undefined) {
             res.writeHead(404, { "Content-Type": "text/plain" });
             res.end("not found");
             return;
         }
+        const html = typeof body === "function" ? body(url.searchParams) : body;
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(page(body));
+        res.end(page(html));
     }
 }

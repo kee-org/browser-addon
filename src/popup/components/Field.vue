@@ -1,5 +1,8 @@
 <template>
         <v-sheet v-if="useful" class="my-0" style="display: flex; align-items: center;">
+        <v-sheet v-if="showStep && stepNumber" class="my-2 ml-2 shrink">
+            <v-chip size="x-small" label variant="tonal">{{ $i18n("signin_step", [String(stepNumber)]) }}</v-chip>
+        </v-sheet>
 <v-sheet class="text-truncate my-2 text-right flex-grow-1">
             <span :style="fieldStyle" @click="toggleReveal">
                 <v-tooltip location="bottom" :open-delay="tooltipDelay" activator="parent">
@@ -24,9 +27,10 @@
 import { copyStringToClipboard } from "../../common/copyStringToClipboard";
 import { Field } from "../../common/model/Field";
 import { tooltipDelay } from "../../common/Timings";
+import { fieldStepNumber } from "../stepMarker";
 
 export default {
-    props: ["field"],
+    props: ["field", "showStep"],
     data: () => ({
         revealed: false,
         tooltipDelay: tooltipDelay
@@ -37,6 +41,9 @@ export default {
         },
         tooltip: function () {
             return Field.getDisplayTooltip(this.field, this.revealed);
+        },
+        stepNumber: function () {
+            return fieldStepNumber(this.field);
         },
         useful: function () {
             return this.field.type !== "checkbox" && this.displayValue.length > 0;

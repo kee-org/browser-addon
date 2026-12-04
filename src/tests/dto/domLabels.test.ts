@@ -100,7 +100,7 @@ describe("T2.2: query score in calculateFieldMatchScore", () => {
             locators: [dataLocator]
         });
         const calc = (FormFilling.prototype as any).calculateFieldMatchScore;
-        return calc.call({}, matched, dataField, 0, { punishWrongIDAndName: false }, true) as number;
+        return calc.call({}, matched, dataField, { punishWrongIDAndName: false }, true) as number;
     };
 
     it("adds 60 when the stored query matches the element", () => {

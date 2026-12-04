@@ -1,6 +1,9 @@
 <template>
     <v-row v-if="field.type === 'password' || field.type === 'text'">
         <v-col>
+            <v-chip v-if="showStep && stepNumber" size="x-small" label variant="tonal" class="mb-2">
+                {{ $i18n("signin_step", [String(stepNumber)]) }}
+            </v-chip>
             <v-text-field
                 :label="label"
                 :model-value="field.value"
@@ -57,12 +60,13 @@ import { Field } from "../../common/model/Field";
 import PasswordGenerator from "../../common/components/PasswordGenerator.vue";
 import { copyStringToClipboard } from "../../common/copyStringToClipboard";
 import { KeeLog } from "~/common/Logger";
+import { fieldStepNumber } from "../stepMarker";
 
 export default {
     components: {
         PasswordGenerator
     },
-    props: ["field"],
+    props: ["field", "showStep"],
     emits: ["field-value-changed", "field-deleted"],
     data: () => ({
         revealed: false,
@@ -81,6 +85,10 @@ export default {
         },
         label: function () {
             return Field.getDisplayName(this.field);
+        },
+        // Read-only: the step is shown, never edited here.
+        stepNumber: function () {
+            return fieldStepNumber(this.field);
         }
     },
     methods: {

@@ -1,9 +1,15 @@
-import { FormUtils } from "./formsUtils";
+import { FormUtils, formSignatureOf } from "./formsUtils";
 import { MatchResult } from "./MatchResult";
 import { FilledField } from "./FilledField";
 import { KeeLogger } from "../common/Logger";
 import { configManager } from "../common/ConfigManager";
 import type { AddonMessage } from "../common/AddonMessage";
+import type {
+    FlowEntryRef,
+    LocatorSummary,
+    StepRole,
+    SubmitStepInfo
+} from "../common/signInFlowTypes";
 import { MatchedField } from "./MatchedField";
 import { Field } from "../common/model/Field";
 import { isMaskedValue } from "../common/maskedValue";
@@ -12,6 +18,15 @@ import punycode from "punycode/";
 // A click on a submit button and the form's submit event that follows it are two events for one
 // attempt. Further events for the same form within this window (ms) are ignored.
 const DUPLICATE_SUBMIT_WINDOW_MS = 1000;
+
+// The form's fields as a submit sees them: the username field and the password and other fields
+// that are non-empty. The unfiltered lists are used for the signature.
+interface SubmittedFormScan {
+    usernameField: MatchedField | null;
+    nonEmptyPasswordFields: MatchedField[];
+    nonEmptyOtherFields: MatchedField[];
+    formSignature: string;
+}
 
 interface SubmitHandlerAttachment {
     target: HTMLElement;
@@ -94,7 +109,7 @@ export class FormSaving {
     // mangle the contents of the fields before submitting them).
     //TODO:5: Possibly could slightly reduce incidence of this problem by listening
     // to every click on the document body or tracking all input events but performance?
-    private submitHandler(_e: Event, form: HTMLFormElement) {
+    private submitHandler(e: Event, form: HTMLFormElement) {
         this.Logger.debug("submitHandler called");
 
         // The click and the submit event for one attempt both reach here; only evaluate the first.
@@ -112,8 +127,7 @@ export class FormSaving {
         // Handlers stay attached so that a further attempt on this page (e.g. after a wrong
         // password) is also evaluated.
         const doc = form.ownerDocument;
-        const url = new URL(doc.URL);
-        url.hostname = punycode.toUnicode(url.hostname);
+        const url = this.pageUrlOf(doc);
 
         const conf = configManager.siteConfigFor(url.href);
         if (conf.preventSaveNotification) return;
@@ -128,8 +142,10 @@ export class FormSaving {
             actualUsernameIndex?: number;
             pwFields?: MatchedField[];
         };
+        let formSignature: string;
         try {
             scanResult = this.formUtils.getFormFields(form, true, 50);
+            formSignature = this.formSignatureFor(form);
         } catch (ex) {
             this.Logger.warn("Lost interest in this form after finding too many fields" + ex);
             return;
@@ -236,15 +252,160 @@ export class FormSaving {
                 isRegistrationForm
             };
 
-            this.myPort.postMessage({ submittedData } as AddonMessage);
+            const submitStep = this.submitStepFor(
+                form,
+                usernameField,
+                nonEmptyPasswordFields,
+                nonEmptyOtherFields,
+                formSignature,
+                e.isTrusted,
+                false
+            );
+            this.myPort.postMessage({ submittedData, submitStep } as AddonMessage);
         } else {
             // Kee's own filled credentials were submitted unchanged. Only the username is sent: the
             // background uses it to withdraw an earlier offer for the same login.
-            const username = nonEmptyOtherFields.find(f => f.field.type === "text")?.field.value;
+            const username = this.usernameValueOf(nonEmptyOtherFields);
+            const submitStep = this.submitStepFor(
+                form,
+                usernameField,
+                nonEmptyPasswordFields,
+                nonEmptyOtherFields,
+                formSignature,
+                e.isTrusted,
+                false
+            );
             this.myPort.postMessage({
-                filledLoginSubmitted: { url: url.href, username }
+                filledLoginSubmitted: { url: url.href, username },
+                submitStep
             } as AddonMessage);
         }
+    }
+
+    // Kee submitted the form itself, using the entry it filled. Kee's own submit is not a user
+    // submit, so submitHandler is not involved, and the handlers have already been removed.
+    // The username is the one Kee filled, so it is reported even when the page has preventSaveNotification.
+    public reportAutoSubmit(form: HTMLFormElement, entry: FlowEntryRef) {
+        try {
+            const url = this.pageUrlOf(form.ownerDocument);
+            const scan = this.formUtils.getFormFields(form, true, 50);
+            const usernameField =
+                scan.actualUsernameIndex >= 0 ? scan.otherFields[scan.actualUsernameIndex] : null;
+            const nonEmptyPasswordFields = this.removeEmptyFields(scan.pwFields ?? []).filter(
+                f => !isMaskedValue(f.field.value)
+            );
+            const nonEmptyOtherFields = this.removeEmptyFields(scan.otherFields);
+            const username = this.usernameValueOf(nonEmptyOtherFields);
+
+            const submitStep = this.submitStepFor(
+                form,
+                usernameField,
+                nonEmptyPasswordFields,
+                nonEmptyOtherFields,
+                this.formSignatureFor(form),
+                true,
+                true
+            );
+            submitStep.filledEntry = entry;
+            if (username) submitStep.usernameOrigin = "filled";
+
+            this.myPort.postMessage({
+                filledLoginSubmitted: { url: url.href, username },
+                submitStep
+            } as AddonMessage);
+        } catch (ex) {
+            this.Logger.debug("Could not report an automatic submit: " + ex);
+        }
+    }
+
+    private pageUrlOf(doc: Document): URL {
+        const url = new URL(doc.URL);
+        url.hostname = punycode.toUnicode(url.hostname);
+        return url;
+    }
+
+    // Taken from a scan without the submit filter, which is the scan the fill side uses. The submit
+    // filter drops empty password fields, so the two would otherwise differ for the same form.
+    private formSignatureFor(form: HTMLFormElement): string {
+        const scan = this.formUtils.getFormFields(form, false, 50);
+        return formSignatureOf(
+            [...(scan.pwFields ?? []), ...scan.otherFields],
+            el => this.formUtils.isDOMElementVisible(el)
+        );
+    }
+
+    // The first non-empty text field. This is the username sent with a login signal.
+    private usernameValueOf(nonEmptyOtherFields: MatchedField[]): string | undefined {
+        return nonEmptyOtherFields.find(f => f.field.type === "text")?.field.value;
+    }
+
+    // Roles, origin and locator of a submitted step. Never includes a field value.
+    private submitStepFor(
+        form: HTMLFormElement,
+        usernameField: MatchedField | null,
+        nonEmptyPasswordFields: MatchedField[],
+        nonEmptyOtherFields: MatchedField[],
+        formSignature: string,
+        trusted: boolean,
+        autoSubmitted: boolean
+    ): SubmitStepInfo {
+        const roles: StepRole[] = [];
+        const hasUsername = !!usernameField?.field.value;
+        if (hasUsername) roles.push("username");
+        if (nonEmptyPasswordFields.length > 0) roles.push("password");
+        // Checkboxes always hold a value, checked or not, so they are not counted as other input.
+        if (
+            nonEmptyOtherFields.some(f => f !== usernameField && f.field.type !== "boolean")
+        ) {
+            roles.push("other");
+        }
+
+        const step: SubmitStepInfo = { formSignature, roles, trusted, autoSubmitted };
+        if (hasUsername) {
+            step.usernameOrigin = this.usernameOriginOf(usernameField);
+            step.usernameLocator = this.locatorSummaryOf(usernameField);
+        }
+        const filledEntry = this.filledEntryFor(form);
+        if (filledEntry) step.filledEntry = filledEntry;
+        return step;
+    }
+
+    private usernameOriginOf(usernameField: MatchedField): "typed" | "filled" {
+        const filled = this.matchResult?.lastFilledOther ?? [];
+        const wasFilled = filled.some(
+            f => f.DOMelement === usernameField.DOMelement && f.value === usernameField.field.value
+        );
+        return wasFilled ? "filled" : "typed";
+    }
+
+    private locatorSummaryOf(field: MatchedField): LocatorSummary {
+        const locator = field.field.locators[0];
+        const summary: LocatorSummary = { type: locator?.type ?? "" };
+        if (locator?.id) summary.id = locator.id;
+        if (locator?.name) summary.name = locator.name;
+        if (locator?.autocompleteValues?.length) summary.autocomplete = locator.autocompleteValues;
+        return summary;
+    }
+
+    // The entry the matching fill used, when Kee filled something into this form.
+    private filledEntryFor(form: HTMLFormElement): FlowEntryRef | undefined {
+        const uuid = this.matchResult?.UUID;
+        const dbFileName = this.matchResult?.dbFileName;
+        if (typeof uuid !== "string" || !uuid) return undefined;
+        if (typeof dbFileName !== "string" || !dbFileName) return undefined;
+
+        const filled = [
+            ...(this.matchResult.lastFilledOther ?? []),
+            ...(this.matchResult.lastFilledPasswords ?? [])
+        ];
+        if (!filled.some(f => this.isInForm(f.DOMelement, form))) return undefined;
+        return { uuid, dbFileName };
+    }
+
+    // Pseudo forms (see FormFilling.scanForOrphanedFields) are plain objects, not HTMLFormElements.
+    private isInForm(el: HTMLElement, form: HTMLFormElement): boolean {
+        if (form instanceof HTMLFormElement) return form.contains(el);
+        return Array.from((form as any).elements ?? []).includes(el);
     }
 
     private removeEmptyFields(fields: MatchedField[]) {

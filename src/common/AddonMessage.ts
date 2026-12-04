@@ -7,6 +7,7 @@ import type { KeeState } from "../store/KeeState";
 import { Entry } from "./model/Entry";
 import { Mutation } from "../store/Mutation";
 import type { InsertResult } from "./insertResult";
+import type { FlowHint, SubmitStepInfo } from "./signInFlowTypes";
 
 // Do not use classes on this interface unless they are simple data
 // objects that can be represented in JSON. This interface is used
@@ -84,4 +85,11 @@ export interface AddonMessage {
     fieldHints?: { uri: string };
     // The background's answer: one flat, de-duplicated list of non-empty ids and names.
     fieldHintsResult?: { uri: string; names: string[] };
+    // The page filled an entry into a form. manual is true when the user picked the entry. The
+    // background only accepts entries it offered to that frame. Never contains a field value.
+    entryFilled?: { url: string; uuid: string; dbFileName: string; manual: boolean };
+    // Sent with submittedData or filledLoginSubmitted, to follow a sign-in across its steps.
+    submitStep?: SubmitStepInfo;
+    // Sent only with a frame's own findMatchesResult. Never part of KeeState or broadcast.
+    flowHint?: FlowHint;
 }

@@ -22,6 +22,11 @@ export class EntrySummary {
     readonly passwordLeakCount?: number;
     fullDetails?: Entry; //TODO:5: remove circular reference by maintaining independent Entry lookup by uuid?
     isPreferredMatch?: boolean;
+    isFlowMatch?: boolean;
+    // The step of the entry that matched the current form (or "all"), and how many numbered steps the
+    // entry has. Transient, set by the page's matching only.
+    matchedStep?: number | "all";
+    stepTotal?: number;
 
     constructor(e: Partial<EntrySummary>) {
         this.icon = e.icon || { version: 1, iconImageData: "" };
@@ -39,6 +44,9 @@ export class EntrySummary {
         this.passwordLeakCount = e.passwordLeakCount;
         this.fullDetails = e.fullDetails;
         this.isPreferredMatch = e.isPreferredMatch;
+        this.isFlowMatch = e.isFlowMatch;
+        this.matchedStep = e.matchedStep;
+        this.stepTotal = e.stepTotal;
     }
 
     public static fromEntry(entry: Entry) {
@@ -55,7 +63,10 @@ export class EntrySummary {
             passwordLeaked: entry.passwordLeaked,
             passwordLeakCount: entry.passwordLeakCount,
             fullDetails: entry,
-            isPreferredMatch: entry.isPreferredMatch
+            isPreferredMatch: entry.isPreferredMatch,
+            isFlowMatch: entry.isFlowMatch,
+            matchedStep: entry.matchedStep,
+            stepTotal: Entry.stepCount(entry)
         });
     }
 

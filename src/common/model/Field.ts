@@ -58,6 +58,11 @@ export class Field {
     // Never sent to a v1 server (see toKPRPCFieldDTO), which has nowhere to put it.
     readonly kprpcV2?: KprpcV2FieldData;
 
+    // The sign-in step this field belongs to. Read from the server's per-field page on a v2 read, and
+    // undefined when the server did not say. A step of 0 or less, or one that is not a whole number,
+    // counts as unassigned (see Entry.stepGroups). Set by Kee when it saves a multi-step sign-in.
+    readonly step?: number;
+
     constructor(field: Partial<Field>) {
         this.name = field.name || "";
         this.value = field.value || "";
@@ -67,6 +72,7 @@ export class Field {
         this.type = field.type || "text";
         this.locators = field.locators || [];
         this.kprpcV2 = field.kprpcV2;
+        this.step = field.step;
     }
 
     private static getDisplayValueInternal(
@@ -249,6 +255,7 @@ export class Field {
             locators: [
                 Locator.fromFieldMatcherConfig(matcherConfigs[0])
             ],
+            step: typeof f.page === "number" ? f.page : undefined,
             kprpcV2: {
                 valuePath: f.valuePath,
                 value: f.value,
@@ -324,6 +331,10 @@ export class Field {
         //   types a new value, that value replaces the placeholder on purpose.
         const stored = f.kprpcV2;
         const sameRole = !!stored && stored.valuePath === valuePath;
+        // A stored field whose role changed is built from the model, so its stored step is not written
+        // either (the same rule as its other stored data). A field with no stored data keeps its step.
+        const roleChanged = !!stored && !sameRole;
+        const keptStep = !roleChanged && Number.isInteger(f.step) && f.step > 0 ? f.step : undefined;
         const storedMatchers = sameRole ? stored.matcherConfigs ?? [] : [];
 
         let matcherConfigs: FieldMatcherConfig[] = [mc];
@@ -352,9 +363,9 @@ export class Field {
             uuid: f.uuid || utils.newGUIDBase64(),
             matcherConfigs,
             valuePath: valuePath,
-            // D3: v2 writes send page 1 (see §6.1) unless the server's page is being kept (T2.1).
-            // The v1 converter still sends -1.
-            page: sameRole ? stored.page ?? 1 : 1,
+            // A positive whole step is the page. Otherwise an unchanged field keeps the page the server
+            // sent, and any other field is on page 1. The v1 converter still sends -1.
+            page: keptStep ?? (sameRole ? stored.page ?? 1 : 1),
             placeholderHandling: sameRole ? stored.placeholderHandling : undefined
         } as FieldDto2;
     }

@@ -32,15 +32,44 @@ function getNewLocator(oldField: Field, newField: Field) {
     return newField.locators[0];
 }
 
+export interface ReconcileOptions {
+    // Whether a submitted field may give its sign-in step to the result. Only a new entry takes the
+    // submitted steps. An existing entry keeps its own steps, and a submitted field that matched no
+    // stored field loses its step.
+    keepSubmittedSteps?: boolean;
+}
+
+// The step of a field in the result: the stored field's step when there is one, otherwise the
+// submitted step when the options allow it.
+function stepFor(newField: Field, oldField: Field | undefined, options: ReconcileOptions) {
+    return oldField?.step ?? (options.keepSubmittedSteps ? newField.step : undefined);
+}
+
 // T2.1: a matched DOM field takes over the old field's server data (kprpcV2) so an update to the
 // server does not lose the page, placeholder and extra matchers. Whether that data is used is decided
 // when the field is written (Field.toKPRPCFieldDTO2), so a role change is handled there.
-function keepServerData(newField: Field, oldField: Field, resetValue: string, locators?: Locator[]) {
+function keepServerData(
+    newField: Field,
+    oldField: Field,
+    resetValue: string,
+    options: ReconcileOptions,
+    locators?: Locator[]
+) {
     const kprpcV2 = oldField.kprpcV2 ? { kprpcV2: oldField.kprpcV2 } : {};
-    return new Field({ ...newField, ...kprpcV2, resetValue, ...(locators ? { locators } : {}) });
+    return new Field({
+        ...newField,
+        ...kprpcV2,
+        step: stepFor(newField, oldField, options),
+        resetValue,
+        ...(locators ? { locators } : {})
+    });
 }
 
-export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
+export function reconcileFieldLists(
+    oldFields: Field[],
+    newFields: Field[],
+    options: ReconcileOptions = {}
+) {
     // Every new field is included but we try to only include old fields if
     // they aren't for the same purpose as any of the new fields
 
@@ -61,7 +90,9 @@ export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
             matchingIndex = oldFields.findIndex(oldField => fieldMatchesType(oldField, newField));
         }
         if (matchingIndex >= 0) {
-            fields.push(keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value));
+            fields.push(
+                keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value, options)
+            );
             oldFields.splice(matchingIndex, 1);
             matchedNewFieldIndexes.push(newFieldIndex);
         }
@@ -75,7 +106,7 @@ export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
         }
         if (matchingIndex >= 0) {
             fields.push(
-                keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value, [
+                keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value, options, [
                     getNewLocator(oldFields[matchingIndex], newField)
                 ])
             );
@@ -88,10 +119,17 @@ export function reconcileFieldLists(oldFields: Field[], newFields: Field[]) {
         if (matchedNewFieldIndexes.indexOf(newFieldIndex) >= 0) return;
         const matchingIndex = oldFields.findIndex(oldField => fieldMatches(oldField, newField));
         if (matchingIndex >= 0) {
-            fields.push(keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value));
+            fields.push(
+                keepServerData(newField, oldFields[matchingIndex], oldFields[matchingIndex].value, options)
+            );
             oldFields.splice(matchingIndex, 1);
         } else {
-            fields.push(newField);
+            // A submitted field with no stored counterpart is new. Its step is kept only for a new entry.
+            fields.push(
+                options.keepSubmittedSteps
+                    ? newField
+                    : new Field({ ...newField, step: undefined })
+            );
         }
     });
 

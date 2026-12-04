@@ -42,6 +42,7 @@ import { configManager } from "../../common/ConfigManager";
 import { mapState } from "pinia";
 import useStore from "../../store";
 import { siteEntriesSectionEntries } from "../siteEntriesSection";
+import { flowMatchesFirst } from "../flowMatchOrder";
 
 export default {
     components: { Entry },
@@ -142,6 +143,8 @@ export default {
                 if (a.relevanceScore < b.relevanceScore) return 1;
                 return 0;
             });
+            // An entry chosen on an earlier step of the sign-in is listed first, whatever its score.
+            entrySummaries = flowMatchesFirst(entrySummaries);
             this.filteredMatches = entrySummaries.map(m => ({
                 entry: m,
                 originalIndex: this.uidMap.get(m.uuid)

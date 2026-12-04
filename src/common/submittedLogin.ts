@@ -1,7 +1,9 @@
 import type { SubmittedData } from "./SubmittedData";
-import type { Field } from "./model/Field";
+import { DEFAULT_USERNAME_FIELD_NAME, Field } from "./model/Field";
+import { Locator } from "./model/Locator";
 import { Entry } from "./model/Entry";
 import { isMaskedValue } from "./maskedValue";
+import type { LocatorSummary } from "./signInFlowTypes";
 
 // What to do with a submitted login form:
 // - "known": the same username and password already exist in the database, so no save offer.
@@ -22,6 +24,52 @@ export function usernameOf(fields: Field[]): string | undefined {
 
 export function passwordOf(fields: Field[]): string | undefined {
     return fields.find(f => f.type === "password")?.value;
+}
+
+// Returns a copy of the submitted data with a username from an earlier step of the same sign-in.
+// The username field goes first, so the list reads username then password. Empty text fields are
+// dropped, because the carried username replaces them. The input is not mutated.
+export function withCarriedUsername(
+    submitted: SubmittedData,
+    carried: { value: string; step: number; site: string; locator?: LocatorSummary }
+): SubmittedData {
+    const usernameField = new Field({
+        name: DEFAULT_USERNAME_FIELD_NAME,
+        type: "text",
+        value: carried.value,
+        locators: [
+            new Locator({
+                id: carried.locator?.id,
+                name: carried.locator?.name,
+                type: carried.locator?.type || "text",
+                autocompleteValues: carried.locator?.autocomplete
+            })
+        ]
+    });
+    const otherFields = submitted.fields.filter(f => !(f.type === "text" && !f.value));
+    return {
+        ...submitted,
+        fields: [usernameField, ...otherFields],
+        usernameCarriedFrom: { site: carried.site, step: carried.step }
+    };
+}
+
+// Stamps sign-in steps onto a submission that merged a username from an earlier step. The carried
+// username (the first field) gets usernameStep, and every other field gets currentStep, the step that
+// carried the password. Nothing is stamped unless currentStep is later than usernameStep. The input is
+// not mutated.
+export function withSubmittedSteps(
+    submitted: SubmittedData,
+    usernameStep: number,
+    currentStep: number
+): SubmittedData {
+    if (!(currentStep > usernameStep)) return { ...submitted, fields: [...submitted.fields] };
+    return {
+        ...submitted,
+        fields: submitted.fields.map(
+            (f, i) => new Field({ ...f, step: i === 0 ? usernameStep : currentStep })
+        )
+    };
 }
 
 // Usernames are compared trimmed and case-insensitively. A missing username is the empty string,

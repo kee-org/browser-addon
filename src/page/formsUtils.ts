@@ -14,6 +14,25 @@ import {
   This contains code related to the management and manipulation of forms and form fields.
 */
 
+/*
+ * Identifies a form's shape without any values: the type, id and name of each visible password or
+ * text field. Order does not matter and a locator that appears twice counts once. Callers must pass
+ * fields from the same kind of scan (see formSaving) so that the fill side and the submit side agree.
+ */
+export function formSignatureOf(
+    fields: MatchedField[],
+    isShown: (el: HTMLElement) => boolean
+): string {
+    const parts = new Set<string>();
+    for (const f of fields) {
+        if (f.field.type !== "password" && f.field.type !== "text") continue;
+        if (!isShown(f.DOMelement)) continue;
+        const locator = f.field.locators[0];
+        parts.add(`${locator?.type}:${locator?.id ?? ""}:${locator?.name ?? ""}`);
+    }
+    return [...parts].sort().join("|");
+}
+
 export class FormUtils {
     findLoginOps = [];
     matchResults = [];
@@ -231,18 +250,4 @@ export class FormUtils {
         }
         return visible;
     }
-
-    // // used for multipage stuff that we might not be able to support yet in webextensions
-    // resetFormFillSession () {
-    //     if (resetFormFillTimer != null) {
-    //         clearTimeout(resetFormFillTimer);
-    //         resetFormFillTimer = null;
-    //     }
-    //     tabState.currentPage = 0;
-    //     tabState.maximumPage = 0;
-    //     tabState.forceAutoSubmit = null;
-    //     tabState.userRecentlyDemandedAutoSubmit = false;
-    //     Logger.debug("Reset form-filling session (page = 0 and cancelled any forced autosubmit).");
-    // };
-    //var resetFormFillTimer = null;
 }

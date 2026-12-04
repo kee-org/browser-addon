@@ -13,7 +13,6 @@ export class MatchResult {
     // Per form: a password-less form that is filled only in the fields an entry shares an id or name
     // with, and never auto-submitted (see fieldHints.ts)
     fieldHintFormArray: boolean[];
-    currentPage: number;
     allMatchingLogins: any[];
     formRelevanceScores: number[];
     UUID: string;

@@ -49,8 +49,11 @@ v-if="crossSiteParts" border="top" border-color="warning" type="warning" :icon="
                 </v-row>
 
                 <FieldEditor
-v-for="f of saveState.newEntry.fields" :key="f.uuid" :field="f"
+v-for="f of saveState.newEntry.fields" :key="f.uuid" :field="f" :show-step="showStepChips"
                     @field-value-changed="fieldValueChanged" @field-deleted="fieldDeleted" />
+                <p v-if="carriedUsernameSite" class="text-body-small mt-1 mb-0">
+                    {{ $i18n("signin_username_carried", [carriedUsernameSite]) }}
+                </p>
             </v-container>
         </v-slide-y-transition>
         <v-alert
@@ -180,11 +183,19 @@ export default {
             const e = (this.saveState as SaveState).newEntry;
             return e.database.fileName && e.database.root.uuid !== TemporaryIDString;
         },
+        // Whether the field list shows read-only step chips (the entry has more than one sign-in step).
+        showStepChips: function (): boolean {
+            return Entry.isMultiStep(this.saveState.newEntry as Entry);
+        },
         showURLMismatchWarning: function () {
             return this.saveState.showURLMismatchWarning;
         },
         updateTarget: function (): UpdateTarget | undefined {
             return this.saveState.submittedData?.updateTarget;
+        },
+        // Site where the username was typed on an earlier step of this sign-in, or null when it was not carried.
+        carriedUsernameSite: function (): string | null {
+            return this.saveState.submittedData?.usernameCarriedFrom?.site || null;
         },
         showUpdateOffer: function () {
             return updateOfferVisible(this.saveState, !!this.editingExisting);

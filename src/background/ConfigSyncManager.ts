@@ -39,7 +39,8 @@ function syncableSettingsOf(settings: Config) {
         currentSearchTermTimeout: settings.currentSearchTermTimeout,
         animateWhenOfferingSave: settings.animateWhenOfferingSave,
         manualSubmitOverrideProhibited: !!settings.manualSubmitOverrideProhibited,
-        autoFillFieldsWithExistingValue: settings.autoFillFieldsWithExistingValue
+        autoFillFieldsWithExistingValue: settings.autoFillFieldsWithExistingValue,
+        rememberSignInFlow: settings.rememberSignInFlow
     };
 }
 

@@ -193,3 +193,81 @@ describe("saving DTOs for entries with inserted empty fields", () => {
         ]);
     });
 });
+
+describe("sign-in steps when saving", () => {
+    const stepped = (name: string, type: string, value: string, step: number | undefined, id: string) =>
+        new Field({ name, type, value, step, locators: [new Locator({ id, type })] } as Partial<Field>);
+
+    const submittedWithSteps = () =>
+        ({
+            submittedData: {
+                url: "https://example.com/login",
+                title: "Sign in",
+                fields: [
+                    stepped("Username", "text", "alice", 1, "user"),
+                    stepped("Password", "password", "secret", 2, "pass")
+                ]
+            }
+        }) as unknown as SaveState;
+
+    const newEntryTemplate = () => new Entry({ title: "", fields: [] });
+
+    it("a new entry keeps the submitted steps when asked to", () => {
+        const result = supplementEntryState(newEntryTemplate(), submittedWithSteps(), undefined, {
+            keepSubmittedSteps: true
+        });
+        expect(result.fields.map(f => [f.type, f.step])).toEqual([
+            ["text", 1],
+            ["password", 2]
+        ]);
+    });
+
+    it("a new entry drops the submitted steps by default", () => {
+        const result = supplementEntryState(newEntryTemplate(), submittedWithSteps());
+        expect(result.fields.every(f => f.step === undefined)).toBe(true);
+    });
+
+    it("a new entry drops the submitted steps when keepSubmittedSteps is false", () => {
+        const result = supplementEntryState(newEntryTemplate(), submittedWithSteps(), undefined, {
+            keepSubmittedSteps: false
+        });
+        expect(result.fields.every(f => f.step === undefined)).toBe(true);
+    });
+
+    it("an existing entry keeps its stored step and does not take the submitted one", () => {
+        const stored = new Entry({
+            title: "Example",
+            URLs: ["https://example.com/"],
+            fields: [
+                stepped("Username", "text", "old", 3, "user"),
+                stepped("Password", "password", "pw", 3, "pass")
+            ]
+        });
+        const result = supplementExistingEntry(stored, submittedWithSteps());
+        expect(result.fields.map(f => [f.type, f.value, f.step])).toEqual([
+            ["text", "alice", 3],
+            ["password", "secret", 3]
+        ]);
+    });
+
+    it("an existing entry gives a submitted field that matched nothing no step", () => {
+        // A boolean field has no stored counterpart, so it is a new field and cannot take a stored step.
+        const stored = new Entry({
+            title: "Example",
+            URLs: ["https://example.com/"],
+            fields: [stepped("Username", "text", "old", 3, "user")]
+        });
+        const saveState = {
+            submittedData: {
+                url: "https://example.com/login",
+                title: "Sign in",
+                fields: [stepped("Remember me", "boolean", "KEEFOX_CHECKED_FLAG_TRUE", 2, "remember")]
+            }
+        } as unknown as SaveState;
+        const result = supplementExistingEntry(stored, saveState);
+        const remember = result.fields.find(f => f.name === "Remember me");
+        expect(remember).toBeDefined();
+        expect(remember.step).toBeUndefined();
+    });
+});
+
