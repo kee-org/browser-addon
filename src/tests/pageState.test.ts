@@ -163,6 +163,7 @@ describe("pageMutationOf", () => {
         types.addNotification,
         types.removeFieldFromActiveEntry,
         types.updateConnectedWebsocket,
+        types.updateConnectedKeeVaultDesktop,
         types.updateCurrentSearchTerm,
         types.updateGeneratedPassword,
         types.updateLastKeePassRPCRefresh,

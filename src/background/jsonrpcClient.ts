@@ -145,6 +145,18 @@ export class jsonrpcClient {
         return this.kprpcClient.getSessionManagerByType(SessionType.Websocket).isActive();
     }
 
+    // True when the active WebSocket session is the Kee Vault desktop app rather than KeePass
+    public get websocketServerIsKeeVault(): boolean {
+        return this.kprpcClient.websocketServerIsKeeVault;
+    }
+
+    // True when the active WebSocket server can bring its window to the front
+    public get websocketServerSupportsFocus(): boolean {
+        return FeatureFlags.serverSupportsOpenAndFocusDatabase(
+            this.kprpcClient.getSessionManagerByType(SessionType.Websocket).features()
+        );
+    }
+
     //***************************************
     // Functions below orchestrate requests to one or more KPRPC servers,
     // targeting methods exposed in the KeePassRPC server.

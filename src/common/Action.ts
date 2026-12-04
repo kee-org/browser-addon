@@ -9,6 +9,8 @@ export const enum Action {
     ShowMatchesInPopup = "showMatchesInPopup",
     PageHide = "pageHide",
     OpenKeePass = "openkeepass",
+    // Bring the connected Kee Vault desktop app to the front (popup -> background).
+    OpenKeeVault = "openkeevault",
     CreateEntry = "createEntry",
     UpdateEntry = "updateEntry",
     FindChangePasswordUrl = "findChangePasswordUrl",

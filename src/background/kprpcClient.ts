@@ -66,6 +66,8 @@ export class kprpcClient {
     private eventSessionManager: EventSessionManager;
     private keyChallengeParams: { sc: string; cc: string };
     private store: BackgroundStore;
+    // The connection wait set by rejectKeeVaultWebsocket, if it is still the current one
+    private keeVaultWebsocketWait: Date = null;
 
     public constructor(store: BackgroundStore) {
         this.nextRequestId = 1;
@@ -109,6 +111,33 @@ export class kprpcClient {
         return sessionType === SessionType.Event
             ? this.eventSessionManager
             : this.websocketSessionManager;
+    }
+
+    // True when the active WebSocket session is the Kee Vault desktop app rather than KeePass
+    get websocketServerIsKeeVault() {
+        return FeatureFlags.websocketServerIsKeeVault(this.websocketSessionManager.features());
+    }
+
+    // Only one Kee Vault may be connected at a time: the web app (event session) or the desktop
+    // app (WebSocket session). The multi-session account feature only allows KeePass alongside
+    // the Kee Vault web app; it never allows two Kee Vaults.
+    private keeVaultWebsocketBlockedByEventSession(websocketFeatures: string[]) {
+        return (
+            this.eventSessionManager.isActive() &&
+            FeatureFlags.websocketServerIsKeeVault(websocketFeatures)
+        );
+    }
+
+    // Closes a WebSocket session to the Kee Vault desktop app because the Kee Vault web app is
+    // connected. Waits before trying again so we don't keep re-handshaking with it every few
+    // seconds; onEventSessionClosed lifts the wait.
+    private rejectKeeVaultWebsocket() {
+        KeeLog.info(
+            "Session activation aborted: Kee Vault is already connected in a browser tab and only one Kee Vault can be connected at a time."
+        );
+        this.keeVaultWebsocketWait = new Date(Date.now() + 30000);
+        this.websocketSessionManager.connectionProhibitedUntil = this.keeVaultWebsocketWait;
+        this.websocketSessionManager.closeSession();
     }
 
     getPrimarySessionManager() {
@@ -258,6 +287,12 @@ export class kprpcClient {
 
     onEventSessionClosed() {
         configSyncManager.resetIfSource(SessionType.Event);
+        // A Kee Vault desktop app that was turned away while this session was active can connect
+        // now. Other waits (such as after an authentication failure) are left alone.
+        if (this.websocketSessionManager.connectionProhibitedUntil === this.keeVaultWebsocketWait) {
+            this.websocketSessionManager.connectionProhibitedUntil = new Date(0);
+        }
+        this.keeVaultWebsocketWait = null;
         if (!this.websocketSessionManager.isActive()) {
             kee._pauseKee();
         } else {
@@ -447,6 +482,11 @@ export class kprpcClient {
                     [button]
                 );
                 this.websocketSessionManager.closeSession();
+                return;
+            }
+            // Turn a second Kee Vault away before any authentication (and the SRP password prompt)
+            if (this.keeVaultWebsocketBlockedByEventSession(data.features)) {
+                this.rejectKeeVaultWebsocket();
                 return;
             }
             this.websocketSessionManager.setClaimedFeatures(data.features);
@@ -671,7 +711,7 @@ export class kprpcClient {
                     this.secretKey = this.getStoredKey();
 
                     // 0.025 second delay before we try to do the Kee connection startup stuff
-                    self.setTimeout(this.onConnectStartup.bind(this), 50, "CR");
+                    self.setTimeout(this.onWebsocketSessionAuthenticated.bind(this), 50);
                 }
             });
     }
@@ -744,9 +784,18 @@ export class kprpcClient {
                 this.setStoredKey(this.srpClientInternals.I, this.getSecurityLevel(), key);
 
                 // 0.025 second delay before we try to do the Kee connection startup stuff
-                self.setTimeout(this.onConnectStartup.bind(this), 50, "SRP");
+                self.setTimeout(this.onWebsocketSessionAuthenticated.bind(this), 50);
             });
         }
+    }
+
+    onWebsocketSessionAuthenticated() {
+        // The web app may have connected while this session was authenticating
+        if (this.keeVaultWebsocketBlockedByEventSession(this.websocketSessionManager.features())) {
+            this.rejectKeeVaultWebsocket();
+            return;
+        }
+        this.onConnectStartup();
     }
 
     onConnectStartup() {
@@ -881,6 +930,14 @@ export class kprpcClient {
         ) {
             KeeLog.debug(
                 "Session activation aborted: Existing session already active and account does not have the multiple sessions feature."
+            );
+            this.eventSessionManager.closeSession();
+            return;
+        }
+
+        if (this.websocketServerIsKeeVault) {
+            KeeLog.info(
+                "Session activation aborted: the Kee Vault desktop app is already connected and only one Kee Vault can be connected at a time."
             );
             this.eventSessionManager.closeSession();
             return;

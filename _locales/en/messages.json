@@ -24,7 +24,7 @@
     "description": "Heading of the popup that asks the user to authorise the connection to KeePass by typing in a password."
   },
   "conn_setup_enter_password": {
-    "message": "Please enter the password displayed by the KeePass \"Authorise a new connection\" window. You do not need to remember this password. If you get it wrong you will be able to try again shortly.",
+    "message": "Please enter the password displayed by the \"Authorise a new connection\" window. You do not need to remember this password. If you get it wrong you will be able to try again shortly.",
     "description": ""
   },
   "conn_setup_expired": {
@@ -84,7 +84,7 @@
     "description": "The KeePassRPC server does not offer some features that this version of Kee requires."
   },
   "conn_sl_high_label": {
-    "message": "Ask for a new connection password every time I start my web browser or KeePass.",
+    "message": "Ask for a new connection password every time I start my web browser, Kee Vault or KeePass.",
     "description": "Checkbox label to enable high security connection mode when authorising a connection to KeePassRPC"
   },
   "conn_sl_high": {

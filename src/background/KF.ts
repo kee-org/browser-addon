@@ -349,9 +349,12 @@ class Kee {
             // We don't bother with the WebSocket equivalent because that will automatically be tried
             // regularly anyway.
             // We also don't worry about kicking people off from active sessions if their license expires.
+            // Only one Kee Vault can be connected, so the web app is not invited while the
+            // desktop app is connected.
             if (
                 accountManager.featureEnabledMultiSessionTypes &&
-                !this.KeePassRPC.eventSessionManagerIsActive
+                !this.KeePassRPC.eventSessionManagerIsActive &&
+                !this.KeePassRPC.websocketServerIsKeeVault
             ) {
                 this.inviteKeeVaultConnection();
             }
@@ -462,6 +465,7 @@ class Kee {
         this.store.updateActiveKeePassDatabaseIndex(-1);
         this.store.updateConnected(false);
         this.store.updateConnectedWebsocket(false);
+        this.store.updateConnectedKeeVaultDesktop(false);
         this.store.updateCurrentSearchTerm(null);
         this.store.updateSearchResults(null);
 
@@ -505,6 +509,7 @@ class Kee {
         }
         this.store.updateConnected(true);
         this.store.updateConnectedWebsocket(this.KeePassRPC.websocketSessionManagerIsActive);
+        this.store.updateConnectedKeeVaultDesktop(this.KeePassRPC.websocketServerIsKeeVault);
         this.store.updateKeePassDatabases(newDatabases);
         fieldHints.clear();
         this.store.updateActiveKeePassDatabaseIndex(newDatabaseActiveIndex);
@@ -590,6 +595,10 @@ class Kee {
     }
 
     openKeePass() {
+        if (this.KeePassRPC.websocketServerIsKeeVault) {
+            KeeLog.info("Not opening KeePass because the Kee Vault desktop app is connected instead");
+            return;
+        }
         const hasWebsocketDBs = this.store.state.KeePassDatabases.some(
             db => db.sessionType === SessionType.Websocket
         );
@@ -614,27 +623,45 @@ class Kee {
     }
 
     async loginToPasswordManager() {
+        if (this.KeePassRPC.websocketServerIsKeeVault) {
+            await this.openKeeVault();
+            return;
+        }
         const sessionType = await this.selectAndFocusDatabase(
             this.getVaultFileNameToOpen(),
             this.getKeePassFileNameToOpen()
         );
         if (sessionType !== SessionType.Websocket) {
-            const vaultTabs = await chrome.tabs.query({
-                url: [
-                    "https://keevault.pm/*",
-                    "https://app-beta.kee.pm/*",
-                    "https://app-dev.kee.pm/*"
-                ]
+            await this.openKeeVaultWebApp();
+        }
+    }
+
+    // Brings Kee Vault to the front: the desktop app when that is connected (and can be focused),
+    // otherwise the web app's tab, opening one if there is none.
+    async openKeeVault() {
+        if (this.KeePassRPC.websocketServerIsKeeVault && this.KeePassRPC.websocketServerSupportsFocus) {
+            this.selectDatabase(this.getVaultFileNameToOpen(), false, SessionType.Websocket);
+            return;
+        }
+        await this.openKeeVaultWebApp();
+    }
+
+    async openKeeVaultWebApp() {
+        const vaultTabs = await chrome.tabs.query({
+            url: [
+                "https://keevault.pm/*",
+                "https://app-beta.kee.pm/*",
+                "https://app-dev.kee.pm/*"
+            ]
+        });
+        if (vaultTabs && vaultTabs[0]) {
+            chrome.tabs.update(vaultTabs[0].id, { active: true });
+            chrome.windows.update(vaultTabs[0].windowId, { focused: true });
+        } else {
+            chrome.tabs.create({
+                url: "https://keevault.pm/",
+                active: true
             });
-            if (vaultTabs && vaultTabs[0]) {
-                chrome.tabs.update(vaultTabs[0].id, { active: true });
-                chrome.windows.update(vaultTabs[0].windowId, { focused: true });
-            } else {
-                chrome.tabs.create({
-                    url: "https://keevault.pm/",
-                    active: true
-                });
-            }
         }
     }
 

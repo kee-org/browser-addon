@@ -183,6 +183,9 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
     if (msg.action === Action.OpenKeePass) {
         kee.openKeePass();
     }
+    if (msg.action === Action.OpenKeeVault) {
+        await kee.openKeeVault();
+    }
     if (msg.action === Action.FindChangePasswordUrl && msg.url) {
         const changePasswordResult = await findChangePasswordUrl(msg.url);
         try {
