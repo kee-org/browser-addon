@@ -356,7 +356,7 @@ if (document.body) {
         document.removeEventListener("click", onUserInteractionMaybeRevealingForm, true);
         document.removeEventListener("focusin", onUserInteractionMaybeRevealingForm, true);
         if (Port.raw) Port.postMessage({ action: Action.PageHide });
-        //TODO:f: work out why this can be null. Was never connected for some reason? E.g. background script bug or injected into a page type we can't support?
+        // Null if startup hasn't finished yet or after an earlier pagehide (e.g. a bfcache page hidden again)
         formFilling?.removeKeeIconFromAllFields();
         Port.shutdown();
         connected = false;

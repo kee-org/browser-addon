@@ -429,7 +429,8 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         }
     }
     if (msg.entries) {
-        //TODO:f: When/how is this msg sent? it might be somewhere we can trigger the browser action button update to display the number of matched items.
+        // Sent by the page after matching, when its most relevant form has matching entries.
+        // Read by frameIdWithMatchedLogins when the popup opens.
         kee.tabStates.get(this.sender.tab.id).frames.get(this.sender.frameId).entries =
             msg.entries;
         // The context menu lists these, and was probably built before they were known

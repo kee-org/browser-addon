@@ -220,3 +220,62 @@ describe("ConfigManager site config", () => {
         expect(resultDomainConfigCreated.source).toBe("Auto");
     });
 });
+
+describe("ConfigManager KeeFox config migration", () => {
+    beforeEach(() => {
+        vi.resetModules();
+        vi.restoreAllMocks();
+    });
+
+    it("saves config loaded from keefoxConfigPage keys under the new keys, then removes the old ones", async () => {
+        const configManager = (await import("../common/ConfigManager")).configManager;
+        const oldConfig = JSON.stringify({ ...configManager.current, version: 7, KPRPCStoredKeys: {} });
+        const half = Math.ceil(oldConfig.length / 2);
+        vi.spyOn(chrome.storage.local, "get").mockResolvedValueOnce({
+            keefoxConfigPageCount: 2,
+            keefoxConfigPage0: oldConfig.substring(0, half),
+            keefoxConfigPage1: oldConfig.substring(half),
+            unrelated: "keep me"
+        } as any);
+        const set = vi.spyOn(chrome.storage.local, "set");
+        const remove = vi.spyOn(chrome.storage.local, "remove");
+
+        await configManager.load();
+
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({ keeConfigPageCount: expect.any(Number) }));
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect((remove.mock.calls[0][0] as string[]).sort()).toEqual(
+            ["keefoxConfigPage0", "keefoxConfigPage1", "keefoxConfigPageCount"]
+        );
+        expect(set.mock.invocationCallOrder.at(-1)).toBeLessThan(remove.mock.invocationCallOrder[0]);
+    });
+
+    it("removes leftover keefoxConfigPage keys when config is already under the new keys", async () => {
+        const configManager = (await import("../common/ConfigManager")).configManager;
+        const config = JSON.stringify(configManager.current);
+        vi.spyOn(chrome.storage.local, "get").mockResolvedValueOnce({
+            keeConfigPageCount: 1,
+            keeConfigPage0: config,
+            keefoxConfigPageCount: 1,
+            keefoxConfigPage0: config
+        } as any);
+        const remove = vi.spyOn(chrome.storage.local, "remove");
+
+        await configManager.load();
+
+        expect(remove).toHaveBeenCalledWith(["keefoxConfigPageCount", "keefoxConfigPage0"]);
+    });
+
+    it("does not touch storage when there is no KeeFox data", async () => {
+        const configManager = (await import("../common/ConfigManager")).configManager;
+        vi.spyOn(chrome.storage.local, "get").mockResolvedValueOnce({
+            keeConfigPageCount: 1,
+            keeConfigPage0: JSON.stringify(configManager.current)
+        } as any);
+        const remove = vi.spyOn(chrome.storage.local, "remove");
+
+        await configManager.load();
+
+        expect(remove).not.toHaveBeenCalled();
+    });
+});

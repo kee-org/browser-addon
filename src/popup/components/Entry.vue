@@ -323,8 +323,6 @@ export default {
         async editEntry() {
             const entry = this.entrySummary.fullDetails as Entry;
             const updatedSaveState = await saveStateForExistingEntry(this.saveState as SaveState, entry);
-            //TODO: Confirm that we don't have to roundtrip JSON here too
-//            this.updateSaveState(JSON.parse(JSON.stringify(updatedSaveState)));
             this.updateSaveState(updatedSaveState);
         },
         focusin: function (e) {

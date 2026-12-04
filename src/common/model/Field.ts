@@ -235,7 +235,6 @@ export class Field {
     }
 
     static fromKPRPCFieldDTO2(f: FieldDto2) {
-        //TODO: Could defer this until rendering the name? Might have to?
         // KeePass's own UserName and Password fields may have a null or empty name (P2 sends null).
         let displayName = f.name;
         if (f.type == FieldTypeEnum.Password && f.valuePath == "Password") {

@@ -5,19 +5,6 @@ defaultSiteConfig.pageRegex = new SiteConfigLookup();
 
 defaultSiteConfig.pageRegex["^.*$"] = {
     config: {
-        /* TODO:5: ? In future we can give finer control of form rescanning behaviour from here
-            rescanDOMevents:
-            [{
-
-                // /html/body/div[3]/div/h1/small
-
-                type: "click" | "mutation" | "hover" | etc,
-                xpath: "/html/body/div[3]/div/h1/small", // we should do a sanity check on returned items and limit to max of ~a hundred DOM nodes
-                id: "someID",
-                //something else to limit mutation events to create one (e.g. creation of new child item matching certain xpath? etc.)
-            }],
-            */
-
         preventSaveNotification: false,
         listMatchingCaseSensitive: false,
 

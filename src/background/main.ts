@@ -49,11 +49,6 @@ chrome.action.setBadgeText({ text: "OFF" });
 chrome.action.setBadgeBackgroundColor({ color: "red" });
 chrome.action.disable();
 
-//TODO: Remove all 'console.debug("LIFECYCLE: ' messages once dust has settled from MV3 migration
-// Since we're not sure of the status of our own logging infrastructure at
-// these lifecycle points, we have to just output using the console.
-console.debug("LIFECYCLE: main disabled action");
-
 async function ensureStarted() {
     if (initialising || hasInitialised) {
         return;
@@ -61,7 +56,6 @@ async function ensureStarted() {
     try {
         initialising = true;
         await configManager.load();
-        console.debug("LIFECYCLE: startup");
         // Useful for interactive debugging:
         // window.KeePersistentLogger.init(configManager.current.logLevel >= 4);
         KeeLog.attachConfig(configManager.current);
@@ -83,7 +77,6 @@ async function ensureStarted() {
         });
         chrome.action.enable();
         markStartupComplete();
-        console.debug("LIFECYCLE: main enabled action");
     }
     finally {
         initialising = false;
@@ -319,14 +312,12 @@ keepAlive();
 chrome.alarms.create("ensureActive", { periodInMinutes: 0.5 });
 
 chrome.runtime.onConnect.addListener(async port => {
-    console.debug("LIFECYCLE: await init port");
     // We can defer the initial response to the port until we have finished initialising.
     // It shouldn't take long but there is a theoretical risk of a rapidly (presumably
     // automatically) created and destroyed frame having gone away before we run the
     // connection startup process. Don't think that will cause any serious problems but
     // may lead to some noisy warnings so maybe one day we can add some extra defence here.
     await initialised;
-    console.debug("LIFECYCLE: init port completed");
     if (port.name === NETWORK_AUTH_PORT_NAME) {
         networkAuth.onDialogPort(port);
         return;
@@ -392,5 +383,3 @@ if (isFirefox()) {
 (async () => {
     await ensureStarted();
 })();
-
-console.debug("LIFECYCLE: main end");

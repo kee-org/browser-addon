@@ -203,7 +203,7 @@ Read `src/common/model/README.md`. Models cross JSON boundaries that Kee doesn't
 ## Configuration (`src/common/ConfigManager.ts`, `config.ts`, `ConfigMigrations.ts`)
 
 - The `Config` class lives in `config.ts`, and its defaults are set in `ConfigManager.ts` (`defaultConfig`).
-- Config is stored in `chrome.storage.local` as JSON **split into pages** (`keeConfigPageCount`, `keeConfigPage0..N`). Older `keefoxConfigPage*` keys are migrated when found.
+- Config is stored in `chrome.storage.local` as JSON **split into pages** (`keeConfigPageCount`, `keeConfigPage0..N`). Older `keefoxConfigPage*` keys are migrated when found and then deleted.
 - `configManager.load()` must be awaited in every context before anything else is used. Each entry point does this, and changes from other contexts are picked up through `chrome.storage.onChanged`.
 - `load()` gives a stored config the default of every setting it lacks. `ConfigSyncManager` sends settings only when the vault lacks a value we would send, and ignores settings it doesn't know. It must never see a difference that sending can't remove: Kee Vault 2 saves and signals after every `UpdateAddonSettings`, so in Firefox (which reports a storage change for every save) that is an endless loop of vault saves. When the vault's settings have a higher config version than ours, nothing is applied or sent until the add-on is updated. Raising `LATEST_VERSION` therefore pauses sync for every browser still on an older version, and settings from the vault are not migrated (`migrateFromRemoteToLatestVersion` checks the local version), so prefer a new setting with a default.
 - Settings are sent only while the sync session reports an open database (`syncSessionHasOpenDatabase`): a locked Kee Vault 2 refuses the write and Kee Vault 1 drops it. A refresh with no database open applies nothing either.
@@ -214,7 +214,7 @@ Read `src/common/model/README.md`. Models cross JSON boundaries that Kee doesn't
 
 ## Logging, i18n, helpers
 
-- **Logging:** use `KeeLog` (`src/common/Logger.ts`), not `console`. Levels are 1 error, 2 warn (default), 3 info, and 4 debug, set by `config.logLevel`. Call `KeeLog.attachConfig(configManager.current)` after the config loads. Never log credentials. `config.logSensitiveData` exists for that reason. The `console.debug("LIFECYCLE: …")` lines in `main.ts` are temporary MV3 diagnostics.
+- **Logging:** use `KeeLog` (`src/common/Logger.ts`), not `console`. Levels are 1 error, 2 warn (default), 3 info, and 4 debug, set by `config.logLevel`. Call `KeeLog.attachConfig(configManager.current)` after the config loads. Never log credentials. `config.logSensitiveData` exists for that reason.
 - **Auto-imported globals** (no `import` needed, provided by `unplugin-auto-import`): the Vue APIs (`ref`, `computed`, `h`, and so on), plus `$`/`$$` (querySelector shortcuts) and `$STR(key)`/`$STRF(key, subs)` (`chrome.i18n.getMessage`, falling back to the key) from `src/common/DollarPolyfills.ts`.
 - **Plain HTML pages** use `data-i18n="key"` and `data-i18n-attr="attr=key;…"`, which are applied by `setup()` in `src/common/i18n.ts`. Keys starting with `list_` become `<ul>` lists.
 - **Locales:** `_locales/<lang>/messages.json` (Chrome i18n format), managed through Transifex (`.tx/config`). **Only edit `_locales/en/messages.json`.** The other languages come from Transifex.

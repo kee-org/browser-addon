@@ -162,6 +162,7 @@ export class ConfigManager {
         // missing once the migrations have run get their defaults.
         const config = await chrome.storage.local.get();
         const pageCount = config["keeConfigPageCount"] as number;
+        let loadedFromKeeFoxKeys = false;
 
         if (pageCount) {
             let configString = "";
@@ -179,13 +180,22 @@ export class ConfigManager {
                     const nextPage = config["keefoxConfigPage" + i];
                     if (nextPage) configString += nextPage;
                 }
-                if (configString) this.current = JSON.parse(configString);
-                //TODO:5: Delete the old keefox prefixed data to save space
+                if (configString) {
+                    this.current = JSON.parse(configString);
+                    loadedFromKeeFoxKeys = true;
+                }
             }
         }
         this.fixInvalidConfigData();
         this.migrateToLatestVersion();
         this.applyMissingDefaults();
+
+        // The old KeeFox data is never read once the config is stored under the new keys
+        const keeFoxKeys = Object.keys(config).filter(key => key.startsWith("keefoxConfigPage"));
+        if (keeFoxKeys.length > 0 && (pageCount || loadedFromKeeFoxKeys)) {
+            if (loadedFromKeeFoxKeys) await this.save();
+            await chrome.storage.local.remove(keeFoxKeys);
+        }
     }
 
     // This is typically invalid due to the previous execution of alpha and beta code

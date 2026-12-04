@@ -119,7 +119,6 @@ class Kee {
             const pageMutation = pageMutationOf(mutation);
             const pageMutationObj = pageMutation ? JSON.parse(JSON.stringify(pageMutation)) : null;
 
-            //TODO:f: Maybe try to tidy up these ports too? Should already be dealt with elsewhere and they are a bit more complex because some things expect them to always exist as at least a stub.
             if (this.browserPopupPort !== excludedPort) tryPostMessage(this.browserPopupPort, mutationObj);
             if (this.vaultPort !== excludedPort) tryPostMessage(this.vaultPort, mutationObj);
 
@@ -599,15 +598,12 @@ class Kee {
 
     private refreshFormStatus(action: Action) {
         this.tabStates.forEach((ts, tabId) => {
-            //TODO:5: This should be equivalent but much faster than testing in the inner
-            // loop. Unless tabId does not equal port.sender.tab.id?
-            //if (tabId !== this.foregroundTabId) return;
+            // Page ports are stored under their sender's tab id (see onPortConnected)
+            if (tabId !== this.foregroundTabId) return;
 
             ts.framePorts.forEach((port, key, map) => {
                 try {
-                    if (port.sender.tab.id === this.foregroundTabId) {
-                        port.postMessage({ action } as AddonMessage);
-                    }
+                    port.postMessage({ action } as AddonMessage);
                 } catch (e) {
                     if (KeeLog && KeeLog.info) {
                         KeeLog.info(

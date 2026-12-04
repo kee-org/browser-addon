@@ -486,7 +486,10 @@ export class FormFilling {
             domElement.value = value;
         }
 
-        //TODO:5: Investigate and document why we're not using data attributes to store this string in the DOM
+        // A JS property, not a data- attribute: properties set by this content script live in
+        // its isolated world, whereas attributes are in the DOM shared with the page. The value
+        // is often a username or password, so an attribute would expose it to page scripts (and
+        // anything that serialises the DOM) and would trigger the page's MutationObservers.
         (domElement as any).keeInitialDetectedValue = value;
         this.keeFilledElements.add(domElement);
 
@@ -915,7 +918,7 @@ export class FormFilling {
                 offsetParent: true, // This tricks element visibility checks into treating this as visible to the user
                 addEventListener: function () {
                     return;
-                }, //TODO:5: hook up to the submit function to simulate real form submission
+                }, // Pseudo forms never fire submit; FormSaving listens to the submit button and Enter instead
                 removeEventListener: function () {
                     return;
                 }
