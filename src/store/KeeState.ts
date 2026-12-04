@@ -19,6 +19,8 @@ export interface KeeState {
     notifications: KeeNotification[];
     connected: boolean;
     connectedWebsocket: boolean;
+    // The WebSocket session is the Kee Vault desktop app, not KeePass
+    connectedKeeVaultDesktop: boolean;
     currentSearchTerm: string;
     loginsFound: boolean;
     searchResults: EntrySummary[];
@@ -44,6 +46,7 @@ export function createDefaultState(): KeeState {
         notifications: [],
         connected: false,
         connectedWebsocket: false,
+        connectedKeeVaultDesktop: false,
         currentSearchTerm: null,
         loginsFound: false,
         searchResults: null,

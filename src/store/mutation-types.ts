@@ -1,6 +1,7 @@
 export const updateActiveKeePassDatabaseIndex = "updateActiveKeePassDatabaseIndex";
 export const updateConnected = "updateConnected";
 export const updateConnectedWebsocket = "updateConnectedWebsocket";
+export const updateConnectedKeeVaultDesktop = "updateConnectedKeeVaultDesktop";
 export const updateCurrentSearchTerm = "updateCurrentSearchTerm";
 export const updateLatestConnectionError = "updateLatestConnectionError";
 export const updateLastKeePassRPCRefresh = "updateLastKeePassRPCRefresh";

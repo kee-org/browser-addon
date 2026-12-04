@@ -114,4 +114,18 @@ export class FeatureFlags {
     public static serverSupportsSettingsSync(features: string[]): boolean {
         return features.includes("BROWSER_SETTINGS_SYNC");
     }
+
+    // True when the features came from a WebSocket server that is the Kee Vault desktop app rather
+    // than KeePass. Only meaningful for WebSocket features: the Kee Vault web app (event session)
+    // advertises settings sync too. BROWSER_SETTINGS_SYNC is the marker because KeePassRPC never
+    // advertises it (see serverSupportsSettingsSync).
+    public static websocketServerIsKeeVault(features: string[]): boolean {
+        return FeatureFlags.serverSupportsSettingsSync(features);
+    }
+
+    // Server-advertised only: OpenAndFocusDatabase brings the server's window to the front.
+    // KeePassRPC has it; the Kee Vault desktop app advertises it from the version that implements it.
+    public static serverSupportsOpenAndFocusDatabase(features: string[]): boolean {
+        return features.includes("KPRPC_OPEN_AND_FOCUS_DATABASE");
+    }
 }

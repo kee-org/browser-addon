@@ -77,7 +77,8 @@ const useStore = defineStore("kee", {
             return $STR("notifyBarLaunchKeePass_label");
         },
         showOpenKeePassButton: (state: KeeState) => {
-            if (state.connectedWebsocket) {
+            // The Kee Vault button looks after the Kee Vault desktop app
+            if (state.connectedWebsocket && !state.connectedKeeVaultDesktop) {
                 const hasWebsocketDBs = state.KeePassDatabases.some(
                     db => db.sessionType === SessionType.Websocket
                 );
@@ -113,6 +114,8 @@ const useStore = defineStore("kee", {
                 this.updateConnected(mutation.payload, false);
             } else if (mutation.type === types.updateConnectedWebsocket) {
                 this.updateConnectedWebsocket(mutation.payload, false);
+            } else if (mutation.type === types.updateConnectedKeeVaultDesktop) {
+                this.updateConnectedKeeVaultDesktop(mutation.payload, false);
             } else if (mutation.type === types.updateCurrentSearchTerm) {
                 this.updateCurrentSearchTerm(mutation.payload, false);
             } else if (mutation.type === types.updateEntryUpdateStartedAtTimestamp) {
@@ -156,6 +159,10 @@ const useStore = defineStore("kee", {
         updateConnectedWebsocket(payload: boolean, distribute: boolean = true) {
             this.connectedWebsocket = payload;
             if (distribute) this.distributeAction?.(new Mutation(types.updateConnectedWebsocket, payload));
+        },
+        updateConnectedKeeVaultDesktop(payload: boolean, distribute: boolean = true) {
+            this.connectedKeeVaultDesktop = payload;
+            if (distribute) this.distributeAction?.(new Mutation(types.updateConnectedKeeVaultDesktop, payload));
         },
         updateCurrentSearchTerm(payload: string, distribute: boolean = true) {
             this.currentSearchTerm = payload;

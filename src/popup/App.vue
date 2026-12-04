@@ -224,6 +224,7 @@ export default {
             "notifications",
             "showNotifications",
             "connectedWebsocket",
+            "connectedKeeVaultDesktop",
             "saveEntryResult"
         ]),
         statusIconColour: function () {
@@ -413,6 +414,12 @@ export default {
         },
         openKeeVault: async function () {
             KeeLog.debug("open Kee Vault requested");
+            if (this.connectedKeeVaultDesktop) {
+                // The background focuses the desktop app, or falls back to the web app if it can't
+                Port.postMessage({ action: Action.OpenKeeVault });
+                window.close();
+                return;
+            }
             const vaultTabs = await chrome.tabs.query({
                 url: [
                     "https://keevault.pm/*",

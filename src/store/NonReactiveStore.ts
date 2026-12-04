@@ -45,6 +45,8 @@ export default class NonReactiveStore {
             this.updateConnected(mutation.payload, false);
         } else if (mutation.type === types.updateConnectedWebsocket) {
             this.updateConnectedWebsocket(mutation.payload, false);
+        } else if (mutation.type === types.updateConnectedKeeVaultDesktop) {
+            this.updateConnectedKeeVaultDesktop(mutation.payload, false);
         } else if (mutation.type === types.updateCurrentSearchTerm) {
             this.updateCurrentSearchTerm(mutation.payload, false);
         } else if (mutation.type === types.updateEntryUpdateStartedAtTimestamp) {
@@ -96,6 +98,11 @@ export default class NonReactiveStore {
         undefAbort(payload);
         this.state.connectedWebsocket = payload;
         if (distribute) this.distributeAction?.(new Mutation(types.updateConnectedWebsocket, payload));
+    }
+    public updateConnectedKeeVaultDesktop(payload: boolean, distribute: boolean = true) {
+        undefAbort(payload);
+        this.state.connectedKeeVaultDesktop = payload;
+        if (distribute) this.distributeAction?.(new Mutation(types.updateConnectedKeeVaultDesktop, payload));
     }
     public updateCurrentSearchTerm(payload: string, distribute: boolean = true) {
         undefAbort(payload);
