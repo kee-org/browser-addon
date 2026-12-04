@@ -95,6 +95,8 @@ export interface MockEntry {
     // How well the server says the entry matches the requested URL. Kee sorts matches by a
     // relevance score that starts from this. Defaults to 50.
     matchAccuracy?: number;
+    // The HTTP realm of an HTTP auth login (v2 `realm`, v1 `hTTPRealm`). Empty when undefined.
+    httpRealm?: string;
     fields: MockField[];
     dbFileName: string;
 }
@@ -299,7 +301,7 @@ export function v1Entry(entry: MockEntry, db: MockDatabase) {
         priority: 0,
         uRLs: entry.urls,
         matchAccuracy: entry.matchAccuracy ?? 50,
-        hTTPRealm: "",
+        hTTPRealm: entry.httpRealm ?? "",
         uniqueID: entry.uniqueID,
         title: entry.title,
         formFieldList: entry.fields.map(f => {
@@ -402,7 +404,7 @@ export function v2Icons(db: MockDatabase) {
 export function v2Entry(entry: MockEntry, db: MockDatabase) {
     const dto: Record<string, unknown> = {
         urls: entry.urls,
-        realm: "",
+        realm: entry.httpRealm ?? "",
         title: entry.title,
         fields: entry.fields.map(fieldToWire).filter(f => f !== null),
         behaviour: entry.behaviour,

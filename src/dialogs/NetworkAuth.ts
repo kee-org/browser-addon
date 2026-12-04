@@ -1,151 +1,103 @@
-import { KeeLog } from "../common/Logger";
+// Entry point of the network auth window (the HTTP auth and proxy login chooser). An extension page
+// that is not web accessible. It connects the networkAuthDialog port itself, with the one-time token
+// from the URL fragment, which is removed from the address bar straight away. It does not use the
+// Port singleton, or the Pinia store.
+
+import "../styles";
+import { createApp } from "vue";
+import { createVuetify } from "vuetify";
+import * as components from "vuetify/components";
+import * as directives from "vuetify/directives";
+import { $STR } from "~/common/DollarPolyfills";
 import { configManager } from "../common/ConfigManager";
-import { Entry } from "../common/model/Entry";
-import {setup as i18nSetup } from "../common/i18n";
+import { NETWORK_AUTH_PORT_NAME } from "../common/networkAuthMessages";
+import KeeNetworkAuth from "./KeeNetworkAuth.vue";
+import { NetworkAuthSession, type DialogHost } from "./networkAuthSession";
+import { takeTokenFromLocation } from "./passkeyConsentState";
 
-// Per-dialog token supplied by the background in the window URL. Every message this dialog sends
-// must echo it, so the background only answers or replies to the dialog it opened for that request.
-const dialogToken = new URLSearchParams(location.search).get("token");
+function browserHost(): DialogHost {
+    return {
+        now: () => performance.now(),
+        schedule: (ms, run) => {
+            window.setTimeout(run, ms);
+        },
+        setInterval: (ms, run) => {
+            window.setInterval(run, ms);
+        },
+        hasFocus: () => document.hasFocus(),
+        isVisible: () => document.visibilityState === "visible"
+    };
+}
 
-class NetworkAuth {
-    public setupPage(entries: Entry[], realm: string, url: string, isProxy: boolean) {
-        const instructions = isProxy
-            ? $STRF("network_auth_proxy_description", [url])
-            : $STRF("network_auth_http_auth_description", [url, realm]);
-        document.getElementById("network_auth_instructions").textContent = instructions;
-        this.createNearNode(document.getElementById("network_auth_choose"), entries);
-    }
-
-    async supplyNetworkAuth(entryIndex: number) {
-        const tab = await chrome.tabs.getCurrent();
-        await chrome.runtime.sendMessage({
-            action: "NetworkAuth_ok",
-            selectedEntryIndex: entryIndex,
-            token: dialogToken
-        });
-        await chrome.tabs.remove(tab.id);
-    }
-
-    public createNearNode(node: HTMLElement, entries: Entry[]) {
-        const container = document.createElement("div");
-        container.id = "Kee-MatchedLoginsList";
-        const list = document.createElement("ul");
-        this.setLogins(entries, list);
-        container.appendChild(list);
-        node.parentNode.insertBefore(container, node.nextSibling);
-        (list.firstChild as HTMLElement).focus();
-    }
-
-    private setLogins(entries: Entry[], container) {
-        KeeLog.debug("setting " + entries.length + " matched entries");
-
-        // add every matched entry to the container(s)
-        for (let i = 0; i < entries.length; i++) {
-            const entry = entries[i];
-            let usernameDisplayValue = "[" + $STR("noUsername_partial_tip") + "]";
-            const displayGroupPath = entry.database.name + "/" + entry.parentGroup.path;
-
-            const usernameField = Entry.getUsernameField(entry);
-            if (usernameField && usernameField.value) {
-                usernameDisplayValue = usernameField.value;
+function createTheme() {
+    return {
+        defaultTheme: configManager.activeTheme,
+        themes: {
+            dark: {
+                dark: true,
+                colors: {
+                    primary: "#1a466b",
+                    secondary: "#ABB2BF",
+                    tertiary: "#e66a2b",
+                    error: "#C34034",
+                    info: "#2196F3",
+                    success: "#4CAF50",
+                    warning: "#FFC107"
+                }
+            },
+            light: {
+                dark: false,
+                colors: {
+                    primary: "#1a466b",
+                    secondary: "#13334e",
+                    tertiary: "#e66a2b",
+                    error: "#C34034",
+                    info: "#2196F3",
+                    success: "#4CAF50",
+                    warning: "#FFC107"
+                }
             }
-
-            const loginItem = document.createElement("li");
-            loginItem.className = "";
-            loginItem.style.backgroundImage =
-                "url(data:image/png;base64," + entry.icon.iconImageData + ")";
-            loginItem.dataset.filename = entry.database.fileName;
-            loginItem.dataset.formIndex = entry.formIndex != null ? entry.formIndex.toString() : "";
-            loginItem.dataset.entryIndex = i.toString();
-            loginItem.dataset.uuid = entry.uuid;
-            loginItem.title = $STRF("matchedLogin_tip", [
-                entry.title,
-                displayGroupPath,
-                usernameDisplayValue
-            ]);
-            loginItem.tabIndex = i == 0 ? 0 : -1;
-
-            loginItem.textContent = $STRF("matchedLogin_label", [
-                usernameDisplayValue,
-                entry.title
-            ]);
-
-            loginItem.addEventListener("keydown", this.keyboardNavHandler, false);
-            loginItem.addEventListener(
-                "click",
-                function (event) {
-                    event.stopPropagation();
-                    if (event.button == 0 || event.button == 1) {
-                        this.dispatchEvent(new Event("keeCommand"));
-                    }
-                },
-                false
-            );
-            loginItem.addEventListener(
-                "keeCommand",
-                function (this: HTMLElement) {
-                    networkAuth.supplyNetworkAuth(parseInt(this.dataset.entryIndex));
-                },
-                false
-            );
-
-            container.appendChild(loginItem);
         }
-    }
-
-    private keyboardNavHandler(event: KeyboardEvent) {
-        const target = event.target as HTMLLIElement;
-
-        switch (event.keyCode) {
-            case 13: // enter
-                event.preventDefault();
-                event.stopPropagation();
-                target.dispatchEvent(new Event("keeCommand"));
-                break;
-            case 40: // down
-                event.preventDefault();
-                event.stopPropagation();
-                if (target.nextElementSibling) {
-                    (target.nextElementSibling as HTMLLIElement).focus();
-                }
-                break;
-            case 38: // up
-                event.preventDefault();
-                event.stopPropagation();
-                if (target.previousElementSibling) {
-                    (target.previousElementSibling as HTMLLIElement).focus();
-                }
-                break;
-            case 27: // esc
-                event.preventDefault();
-                event.stopPropagation();
-                window.close();
-                break;
-        }
-    }
+    };
 }
 
-let networkAuth: NetworkAuth;
-
-async function setupNetworkAuthDialog() {
-    await configManager.load();
-    KeeLog.attachConfig(configManager.current);
-    networkAuth = new NetworkAuth();
-    chrome.runtime.onMessage.addListener(message => {
-        if (message && message.action && message.action === "NetworkAuth_matchedEntries") {
-            networkAuth.setupPage(message.entries, message.realm, message.url, message.isProxy);
-        }
+function listenForFocus(session: NetworkAuthSession): void {
+    window.addEventListener("focus", () => session.onFocusFacts());
+    window.addEventListener("blur", () => session.onBlur());
+    document.addEventListener("visibilitychange", () => session.onFocusFacts());
+    // Escape means "use the browser's own login prompt", which needs no arming.
+    window.addEventListener("keydown", event => {
+        if (event.key === "Escape") session.useBrowserPrompt();
     });
-    chrome.runtime.sendMessage({ action: "NetworkAuth_load", token: dialogToken });
-    document.getElementById("i18n_root").style.display = "block";
 }
 
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", async () => await setupNetworkAuthDialog());
-} else {
-    (async () => {
-        await setupNetworkAuthDialog();
-    })();
+async function start(): Promise<void> {
+    document.title = $STR("network_auth_window_title");
+    const token = takeTokenFromLocation(window.location, window.history);
+    if (token === null) {
+        // Without a token the background cannot bind this window, so there is nothing to show.
+        window.close();
+        return;
+    }
+    const port = chrome.runtime.connect({ name: NETWORK_AUTH_PORT_NAME });
+    const session = new NetworkAuthSession(port, browserHost());
+    session.start(token);
+    listenForFocus(session);
+    // The background closes the window after a decision. If the port drops after one was sent, close
+    // the window here as well, in case the background has gone.
+    port.onDisconnect.addListener(() => {
+        if (session.snapshot().phase === "done") window.close();
+    });
+
+    await configManager.load();
+    const vuetify = createVuetify({
+        components,
+        directives,
+        // Vuetify 4 no longer uppercases button text by default; keep the Vuetify 3 appearance.
+        defaults: { VBtn: { class: "text-uppercase" } },
+        theme: createTheme()
+    });
+    createApp(KeeNetworkAuth, { session }).use(vuetify).mount("#main");
 }
 
-i18nSetup();
+void start();

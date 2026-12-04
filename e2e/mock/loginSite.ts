@@ -8,6 +8,11 @@ export const LOGIN_HOST = "login.example.com";
 export const LOGIN_PORT = 8444;
 export const LOGIN_ORIGIN = `https://${LOGIN_HOST}:${LOGIN_PORT}`;
 
+// HTTP Basic auth (the network auth scenarios). The only accepted login is alice / right-pass.
+export const NETWORK_AUTH_REALM = "Kee test realm";
+const BASIC_AUTH_PATH = "/auth/basic";
+const BASIC_AUTH_RIGHT_HEADER = "Basic " + Buffer.from("alice:right-pass").toString("base64");
+
 // A page is static markup, or a function of the query string (for the two-step pages, which echo the
 // username from the first step).
 type PageBody = string | ((query: URLSearchParams) => string);
@@ -124,6 +129,7 @@ ${body}
 export class LoginSite {
     private server: Server | null = null;
     private hitCounts = new Map<string, number>();
+    private authRequests = new Map<string, { attempts: number; usernames: string[] }>();
 
     constructor(private readonly tls: TlsMaterial) {}
 
@@ -133,8 +139,19 @@ export class LoginSite {
         return this.hitCounts.get(path) ?? 0;
     }
 
+    // How many requests for a path carried an Authorization header since the last resetHits().
+    authAttempts(path: string): number {
+        return this.authRequests.get(path)?.attempts ?? 0;
+    }
+
+    // The usernames those requests presented, in order (only the username, never the password).
+    authUsernames(path: string): string[] {
+        return [...(this.authRequests.get(path)?.usernames ?? [])];
+    }
+
     resetHits(): void {
         this.hitCounts.clear();
+        this.authRequests.clear();
     }
 
     async start(): Promise<void> {
@@ -160,6 +177,10 @@ export class LoginSite {
     private route(req: IncomingMessage, res: ServerResponse): void {
         const url = new URL(req.url ?? "/", LOGIN_ORIGIN);
         this.hitCounts.set(url.pathname, this.hits(url.pathname) + 1);
+        if (req.method === "GET" && url.pathname === BASIC_AUTH_PATH) {
+            this.routeBasicAuth(req, res, url.pathname);
+            return;
+        }
         const body = PAGES[url.pathname];
         if (req.method !== "GET" || body === undefined) {
             res.writeHead(404, { "Content-Type": "text/plain" });
@@ -170,4 +191,35 @@ export class LoginSite {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(page(html));
     }
+
+    // Basic auth: a request with an Authorization header is counted, and its username recorded. The
+    // right login gets the authorised page; anything else gets a 401 challenge for the same realm.
+    private routeBasicAuth(req: IncomingMessage, res: ServerResponse, path: string): void {
+        const header = req.headers.authorization;
+        if (header !== undefined) {
+            const record = this.authRequests.get(path) ?? { attempts: 0, usernames: [] };
+            this.authRequests.set(path, record);
+            record.attempts += 1;
+            const username = basicUsername(header);
+            if (username !== null) record.usernames.push(username);
+        }
+        if (header === BASIC_AUTH_RIGHT_HEADER) {
+            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+            res.end(page('<p id="authorised">Authorised as alice</p>'));
+            return;
+        }
+        res.writeHead(401, {
+            "Content-Type": "text/html; charset=utf-8",
+            "WWW-Authenticate": `Basic realm="${NETWORK_AUTH_REALM}"`
+        });
+        res.end(page('<p id="denied">Authorisation required.</p>'));
+    }
+}
+
+// The username of a Basic Authorization header, or null when the header is not Basic.
+function basicUsername(header: string): string | null {
+    if (!header.startsWith("Basic ")) return null;
+    const decoded = Buffer.from(header.slice("Basic ".length), "base64").toString("utf8");
+    const colon = decoded.indexOf(":");
+    return colon < 0 ? decoded : decoded.slice(0, colon);
 }

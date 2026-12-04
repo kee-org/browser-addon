@@ -95,7 +95,8 @@ export class Config {
     version: number; // default is incremented when changes are introduced that require data migration
     triggerChangeInputEventAfterFill: boolean;
     autoSubmitNetworkAuthWithSingleMatch: boolean;
-    searchNetworkAuth: boolean;
+    // Offer to unlock the database, or to type and save a login, for the page's own network auth requests.
+    networkAuthOfferUnlockAndSave: boolean;
     portConnectionDelay: number; // deprecated
     notificationCountGeneric: number;
     notificationCountSavePassword: number;

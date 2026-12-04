@@ -66,6 +66,9 @@ function loadInitialConfig() {
         configManager.current.autoSubmitNetworkAuthWithSingleMatch
             ? configManager.current.autoSubmitNetworkAuthWithSingleMatch
             : null;
+    // Defaults to on, so only an explicit false unticks it.
+    (document.getElementById("pref_network_auth_offer_unlock_and_save") as HTMLInputElement).checked =
+        configManager.current.networkAuthOfferUnlockAndSave !== false;
 
     (document.getElementById("pref_saveFavicons_label") as HTMLInputElement).checked = configManager
         .current.saveFavicons
@@ -147,6 +150,9 @@ function setupInputListeners() {
     document
         .getElementById("pref_when_one_matching_network_login")
         .addEventListener("change", saveAutoSubmitNetworkAuthWithSingleMatch);
+    document
+        .getElementById("pref_network_auth_offer_unlock_and_save")
+        .addEventListener("change", saveNetworkAuthOfferUnlockAndSave);
 
     document
         .getElementById("pref_notifyBarRequestPasswordSave_label")
@@ -1053,6 +1059,15 @@ function saveAutoSubmitNetworkAuthWithSingleMatch(e) {
     configManager.setASAP({
         autoSubmitNetworkAuthWithSingleMatch: (
             document.getElementById("pref_when_one_matching_network_login") as HTMLInputElement
+        ).checked
+    });
+}
+
+function saveNetworkAuthOfferUnlockAndSave(e) {
+    e.preventDefault();
+    configManager.setASAP({
+        networkAuthOfferUnlockAndSave: (
+            document.getElementById("pref_network_auth_offer_unlock_and_save") as HTMLInputElement
         ).checked
     });
 }

@@ -6,6 +6,7 @@ import {
     customMatcher,
     defaultLoginFields
 } from "./vaultModel";
+import { LOGIN_ORIGIN, NETWORK_AUTH_REALM } from "./loginSite";
 
 // Canned vault contents for the scenarios. Values are obviously fake. Icon strings are
 // placeholders, not images. The tests only check that they arrive in the extension's state.
@@ -500,6 +501,28 @@ export function retryVault(): MockDatabase[] {
                     dbFileName: "personal.kdbx"
                 }
             ]
+        }
+    ];
+}
+
+// Logins for the network (HTTP) auth scenarios: one entry per credential, for the login site, with
+// the realm its auth page asks for. An empty list is a database with no login for the site.
+export function httpAuthVault(entries: Array<{ title: string; username: string; password: string }>): MockDatabase[] {
+    return [
+        {
+            name: "Personal",
+            fileName: "personal.kdbx",
+            active: true,
+            customIcons: [],
+            entries: entries.map((entry, i) => ({
+                uniqueID: Buffer.from(`http-auth-entry-${i + 1}`).toString("base64"),
+                title: entry.title,
+                urls: [LOGIN_ORIGIN],
+                behaviour: "Default",
+                httpRealm: NETWORK_AUTH_REALM,
+                fields: defaultLoginFields(entry.username, entry.password),
+                dbFileName: "personal.kdbx"
+            }))
         }
     ];
 }

@@ -563,6 +563,10 @@
     "message": "When Kee finds only one matching network login (e.g. HTTP Auth), automatically login",
     "description": "When the user selects this option, they will be shown the popup dialog with all matching entries for network authentication, unless there is only one match. If not enabled, the user will always see the list of matching logins."
   },
+  "pref_network_auth_offer_unlock_and_save": {
+    "message": "When a page you open asks for a network login that Kee can't fill, offer to unlock your database, or to type a login and save it in Kee",
+    "description": "Setting in the network authentication section. When enabled, a page that asks for a network login (HTTP auth or a proxy) that Kee cannot fill gets a window offering to unlock the database, or to type the login and save it once the site accepts it."
+  },
   "network_authentication": {
     "message": "Network authentication",
     "description": "Heading for popup dialog displayed when HTTP Auth or a proxy requires authentication."
@@ -578,6 +582,102 @@
   "network_auth_choose": {
     "message": "Choose a login from the list below or close this window to manually enter the required login information.",
     "description": "Instructions for popup dialog displayed when a site or proxy requires network authentication."
+  },
+  "network_auth_rejected": {
+    "message": "The login Kee sent last time was not accepted. Choose a login again or close this window to enter one manually.",
+    "description": "Shown in the popup dialog for network authentication when the login Kee sent automatically was rejected by the site or proxy."
+  },
+  "network_auth_window_title": {
+    "message": "Kee: network login",
+    "description": "Fixed title of the network login window. Never contains site text."
+  },
+  "network_auth_loading": {
+    "message": "Loading…",
+    "description": "Shown in the network login window while it waits for the browser to send the login request."
+  },
+  "network_auth_disconnected": {
+    "message": "This login request has ended. You can close this window.",
+    "description": "Shown in the network login window when the browser has stopped waiting for an answer, for example because the request was cancelled or the page was closed."
+  },
+  "network_auth_site_label": {
+    "message": "Website",
+    "description": "Label above the name of the website that is asking for a login in the network login window."
+  },
+  "network_auth_proxy_label": {
+    "message": "Proxy server",
+    "description": "Label above the name of the proxy server that is asking for a login in the network login window."
+  },
+  "network_auth_destination_label": {
+    "message": "You are opening",
+    "description": "Label above the address the user is trying to open, shown when a proxy asks for a login."
+  },
+  "network_auth_realm_label": {
+    "message": "It says",
+    "description": "Label above the realm text the server or proxy sent with the login request. The realm text follows it."
+  },
+  "network_auth_embedded_warning": {
+    "message": "This request comes from content embedded in $1, not from the page itself. Only choose a login if you expected this.",
+    "description": "Warning in the network login window when the login request comes from something embedded in a page, such as an image or frame. $1 is the host name of that page."
+  },
+  "network_auth_embedded_warning_no_page": {
+    "message": "This request comes from content embedded in a page, not from the page itself. Only choose a login if you expected this.",
+    "description": "Warning in the network login window when the login request comes from something embedded in a page, and the page's address is not known."
+  },
+  "network_auth_request_count": {
+    "message": "$1 requests are waiting for this login.",
+    "description": "Shown in the network login window when several identical login requests are waiting for the same answer. $1 is the number of requests."
+  },
+  "network_auth_choose_prompt": {
+    "message": "Choose a login:",
+    "description": "Prompt above the list of logins in the network login window."
+  },
+  "network_auth_arming_hint": {
+    "message": "The logins can be chosen once this window has been in front for a moment.",
+    "description": "Explains why the logins in the network login window cannot be chosen yet. This protects against clicks or key presses meant for the page."
+  },
+  "network_auth_enter_manually": {
+    "message": "Enter manually",
+    "description": "Button in the network login window that closes it so the user can use the browser's own login prompt."
+  },
+  "network_auth_enter_manually_hint": {
+    "message": "Closes this window so you can use your browser's own login prompt.",
+    "description": "Explains what the Enter manually button does in the network login window."
+  },
+  "network_auth_locked": {
+    "message": "Your Kee database is locked. Unlock it to use a saved login.",
+    "description": "Shown in the network login window when a site asks for a login, Kee has no open database, and the user can unlock it from the window."
+  },
+  "network_auth_unlock": {
+    "message": "Unlock",
+    "description": "Button in the network login window that asks Kee to unlock the database so it can look for a saved login."
+  },
+  "network_auth_unlocking": {
+    "message": "Waiting for your database to be unlocked…",
+    "description": "Shown in the network login window while Kee waits for the user to unlock the database."
+  },
+  "network_auth_no_match": {
+    "message": "Kee has no saved login for this site. You can type one here.",
+    "description": "Shown in the network login window when a site asks for a login and Kee has no saved login that matches it. The window then offers a form for typing a login."
+  },
+  "network_auth_username": {
+    "message": "Username",
+    "description": "Label of the username field in the login form of the network login window."
+  },
+  "network_auth_password": {
+    "message": "Password",
+    "description": "Label of the password field in the login form of the network login window."
+  },
+  "network_auth_save_in": {
+    "message": "Save in $1 after the site accepts it",
+    "description": "Label of the checkbox in the network login window that asks Kee to save the typed login once the site accepts it. $1 is the name of the database the login is saved in."
+  },
+  "network_auth_submit": {
+    "message": "Log in",
+    "description": "Button in the network login window that sends the typed login to the site."
+  },
+  "network_auth_use_browser_prompt": {
+    "message": "Use the browser's prompt",
+    "description": "Button in the network login window that closes it so the user can type the login in the browser's own login prompt instead."
   },
   "welcome_to_kee": {
       "message": "Welcome to Kee",

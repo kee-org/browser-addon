@@ -9,6 +9,7 @@ import { Action } from "../common/Action";
 import type { AddonMessage } from "../common/AddonMessage";
 import { configSyncManager } from "./ConfigSyncManager";
 import { NetworkAuth } from "./NetworkAuth";
+import { NETWORK_AUTH_PORT_NAME } from "../common/networkAuthMessages";
 import { isInjectableTabUrl } from "./injectableTab";
 import { pageStateOf } from "./pageState";
 import { floatingPopup } from "./floatingPopupInstance";
@@ -326,6 +327,10 @@ chrome.runtime.onConnect.addListener(async port => {
     // may lead to some noisy warnings so maybe one day we can add some extra defence here.
     await initialised;
     console.debug("LIFECYCLE: init port completed");
+    if (port.name === NETWORK_AUTH_PORT_NAME) {
+        networkAuth.onDialogPort(port);
+        return;
+    }
     kee.onPortConnected(port);
 });
 

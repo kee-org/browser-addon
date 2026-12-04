@@ -85,6 +85,12 @@ async function storedConfigValue(page: Page, key: string): Promise<unknown> {
 }
 const TARGET_TYPES_TO_WATCH = ["page", "service_worker", "worker", "background_page"];
 
+// The network (HTTP) auth chooser window, which the background opens for an auth challenge.
+const NETWORK_AUTH_PAGE = "/dist/dialogs/NetworkAuth.html";
+function isNetworkAuthUrl(url: string): boolean {
+    return url.includes(NETWORK_AUTH_PAGE);
+}
+
 // One browser, the mock Kee Vault and the login site, for the lifetime of one test file.
 // Create it in beforeAll and close it in afterAll. Between tests, use connectVault() (which
 // resets the mock) and endTest() (which closes test tabs and fails on unexpected errors).
@@ -102,6 +108,8 @@ export class E2ESession {
     private startOptions: StartOptions = {};
     private vaultPage: Page | null = null;
     private profileDir = "";
+    // Every network auth chooser window this browser has had, open or closed.
+    private readonly networkAuthTargetsSeen = new Set<Target>();
 
     private constructor(tls: TlsMaterial) {
         this.mock = new KeeVaultMock(tls);
@@ -162,7 +170,11 @@ export class E2ESession {
             ]
         });
 
-        this.browser.on("targetcreated", target => void this.watchTarget(target));
+        this.browser.on("targetcreated", target => {
+            this.noteNetworkAuthTarget(target);
+            void this.watchTarget(target);
+        });
+        this.browser.on("targetchanged", target => this.noteNetworkAuthTarget(target));
         for (const target of this.browser.targets()) void this.watchTarget(target);
 
         this.extensionId = await this.browser.installExtension(STAGED_EXTENSION_DIR);
@@ -177,6 +189,11 @@ export class E2ESession {
                     ),
             { timeout: 30000, description: "the extension service worker to start" }
         );
+    }
+
+    // A target's URL is only final once it has navigated, so the chooser is noted on creation and on change.
+    private noteNetworkAuthTarget(target: Target): void {
+        if (isNetworkAuthUrl(target.url())) this.networkAuthTargetsSeen.add(target);
     }
 
     // Records uncaught exceptions and console errors for every page and worker in the browser.
@@ -290,6 +307,11 @@ export class E2ESession {
         const page = await this.browser.newPage();
         await page.goto(`${LOGIN_ORIGIN}${path}`, { waitUntil: "domcontentloaded" });
         return page;
+    }
+
+    // Opens a blank tab. Use it when the navigation must not be awaited (see openLoginPage).
+    async newTab(): Promise<Page> {
+        return this.browser.newPage();
     }
 
     // Opens any URL in a new tab (used for pages other than the login site, such as the test site).
@@ -665,6 +687,65 @@ export class E2ESession {
         } finally {
             await page.close().catch(() => undefined);
         }
+    }
+
+    // Turns "When one matching network login" on the settings page on or off, as a user does, and waits
+    // until the stored configuration has it. Call it before the page whose behaviour it changes is opened.
+    async setNetworkAuthAutoSubmit(on: boolean): Promise<void> {
+        const selector = "#pref_when_one_matching_network_login";
+        const page = await this.browser.newPage();
+        try {
+            await page.goto(`chrome-extension://${this.extensionId}${SETTINGS_PATH}`, {
+                waitUntil: "domcontentloaded"
+            });
+            await page.waitForSelector(selector, { timeout: 15000 });
+            const checked = () => page.$eval(selector, el => (el as HTMLInputElement).checked);
+            // The page ticks the box once its configuration has loaded, so wait for that before deciding.
+            const stored = async () => (await storedConfigValue(page, "autoSubmitNetworkAuthWithSingleMatch")) === true;
+            await waitFor(async () => (await checked()) === (await stored()), {
+                description: "the settings page to show the stored network login setting"
+            });
+            if ((await checked()) !== on) await page.$eval(selector, el => (el as HTMLInputElement).click());
+            await waitFor(async () => (await storedConfigValue(page, "autoSubmitNetworkAuthWithSingleMatch")) === on, {
+                description: `the stored network login setting to be ${on}`
+            });
+        } finally {
+            await page.close().catch(() => undefined);
+        }
+    }
+
+    // The network auth chooser windows that are open now, as pages (only those whose page exists).
+    async networkAuthWindows(): Promise<Page[]> {
+        const pages: Page[] = [];
+        for (const target of this.browser?.targets() ?? []) {
+            if (!isNetworkAuthUrl(target.url())) continue;
+            const page = await target.page().catch(() => null);
+            if (page && !page.isClosed()) pages.push(page);
+        }
+        return pages;
+    }
+
+    // How many network auth chooser windows are open now.
+    networkAuthWindowCount(): number {
+        return (this.browser?.targets() ?? []).filter(t => isNetworkAuthUrl(t.url())).length;
+    }
+
+    // How many network auth chooser windows have appeared since the browser started, open or closed.
+    networkAuthWindowsSeen(): number {
+        return this.networkAuthTargetsSeen.size;
+    }
+
+    // Waits for a network auth chooser window whose Vue app has rendered, and returns its page.
+    async waitForNetworkAuthWindow(): Promise<Page> {
+        return waitFor(
+            async () => {
+                for (const page of await this.networkAuthWindows()) {
+                    if (await page.$("h1")) return page;
+                }
+                return null;
+            },
+            { timeout: 15000, description: "a network login window with its form rendered" }
+        );
     }
 
     // Closes every tab except the vault page. Call after each test.
