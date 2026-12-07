@@ -51,7 +51,7 @@ v-if="crossSiteParts" border="top" border-color="warning" type="warning" :icon="
 
                 <FieldEditor
 v-for="f of saveState.newEntry.fields" :key="f.uuid" :field="f" :show-step="showStepChips"
-                    @field-value-changed="fieldValueChanged" @field-deleted="fieldDeleted" />
+                    :removable="isRemovable(f)" @field-value-changed="fieldValueChanged" @field-marked="fieldMarked" />
                 <p v-if="carriedUsernameSite" class="text-body-small mt-1 mb-0">
                     {{ $i18n("signin_username_carried", [carriedUsernameSite]) }}
                 </p>
@@ -145,6 +145,7 @@ import {
     expiryChangeForChoice
 } from "../../common/expiry";
 import { localExpiryDate } from "../../common/expiryDisplay";
+import { hasMarkedFields, isRemovableField, markFieldForRemoval, removeMarkedFields } from "../fieldRemoval";
 
 export default {
     components: {
@@ -152,8 +153,8 @@ export default {
     },
     emits: ["cancel-clicked", "save-where-clicked", "save-as-new-clicked"],
     setup() {
-        const { updateSaveState, removeFieldFromActiveEntry } = useStore();
-        return { updateSaveState, removeFieldFromActiveEntry };
+        const { updateSaveState } = useStore();
+        return { updateSaveState };
     },
     data: () => ({
         originalFields: [],
@@ -329,6 +330,7 @@ export default {
             this.$emit("save-where-clicked", this.displayWhereReason, this.preferredGroupUuid);
         },
         saveEntry: function () {
+            this.applyMarkedRemovals();
             const updatedSaveState = Object.assign({}, JSON.parse(JSON.stringify(this.saveState))) as SaveState;
             updatedSaveState.newEntry = new Entry({
                 ...updatedSaveState.newEntry,
@@ -340,6 +342,7 @@ export default {
             window.close();
         },
         updateEntry: function () {
+            this.applyMarkedRemovals();
             Port.postMessage({ action: Action.UpdateEntry } as AddonMessage);
             window.close();
         },
@@ -395,8 +398,28 @@ export default {
             });
             this.updateSaveState(updatedSaveState);
         },
-        fieldDeleted: function (field: Partial<Field>) {
-            this.removeFieldFromActiveEntry(field.uuid);
+        // Whether the field has a remove control. The username and password never do (J(b)).
+        isRemovable: function (field: Field) {
+            return isRemovableField(this.saveState.newEntry.fields, field);
+        },
+        // Marks or unmarks a field for removal. Nothing is removed until the user saves.
+        fieldMarked: function ({ uuid, marked }: { uuid: string; marked: boolean }) {
+            const updatedSaveState = Object.assign({}, JSON.parse(JSON.stringify(this.saveState))) as SaveState;
+            updatedSaveState.newEntry = new Entry({
+                ...updatedSaveState.newEntry,
+                fields: markFieldForRemoval(updatedSaveState.newEntry.fields, uuid, marked)
+            });
+            this.updateSaveState(updatedSaveState);
+        },
+        // Drops the marked fields. Called only when the user saves, before the save is sent.
+        applyMarkedRemovals: function () {
+            if (!hasMarkedFields(this.saveState.newEntry.fields)) return;
+            const updatedSaveState = Object.assign({}, JSON.parse(JSON.stringify(this.saveState))) as SaveState;
+            updatedSaveState.newEntry = new Entry({
+                ...updatedSaveState.newEntry,
+                fields: removeMarkedFields(updatedSaveState.newEntry.fields)
+            });
+            this.updateSaveState(updatedSaveState);
         },
         getPreferredGroup: function (mruGroup: { [key: string]: string }, dbs: Database[]) {
             if (!mruGroup) {

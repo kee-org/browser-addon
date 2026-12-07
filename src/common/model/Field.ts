@@ -63,6 +63,11 @@ export class Field {
     // counts as unassigned (see Entry.stepGroups). Set by Kee when it saves a multi-step sign-in.
     readonly step?: number;
 
+    // Set in the entry editor when the user has clicked remove but not yet saved. The field is
+    // dropped on save and kept if the mark is undone. Travels with the edit state (saveState), so
+    // it survives a popup reopen. Never sent to a server: the save path drops marked fields first.
+    readonly markedForRemoval?: boolean;
+
     constructor(field: Partial<Field>) {
         this.name = field.name || "";
         this.value = field.value || "";
@@ -73,6 +78,7 @@ export class Field {
         this.locators = field.locators || [];
         this.kprpcV2 = field.kprpcV2;
         this.step = field.step;
+        this.markedForRemoval = field.markedForRemoval;
     }
 
     private static getDisplayValueInternal(

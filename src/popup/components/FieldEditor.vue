@@ -12,38 +12,56 @@
                 density="comfortable"
                 hide-details="auto"
                 :type="renderType"
+                :disabled="marked"
+                :class="{ 'kee-field-marked': marked }"
+                :messages="marked ? [$i18n('field_will_be_removed')] : []"
                 @update:model-value="valueChanged"
                 @focus="onFocus"
                 @blur="onBlur"
             >
                 <template #append>
-                    <v-slide-x-transition>
-                        <v-btn v-if="focussed && resettable" size="x-small" icon class="ml-1" @click="reset">
+                    <template v-if="marked">
+                        <v-btn size="x-small" icon class="ml-1" :aria-label="$i18n('undo_field_removal')" @click="unmarkClicked">
                             <mdi-undo scale="175"/>
+                            <v-tooltip activator="parent" location="top">{{ $i18n("undo_field_removal") }}</v-tooltip>
                         </v-btn>
-                    </v-slide-x-transition>
-                    <v-btn
-                        v-if="field.type === 'password'"
-                        size="x-small"
-                        icon
-                        class="ml-1"
-                        @click="revealed = !revealed"
-                    >
-                        <mdi-eye v-if="revealed" scale="175"/>
-                        <mdi-eye-off v-if="!revealed" scale="175"/>
-                    </v-btn>
-                    <v-btn
-                        v-if="field.type === 'password'"
-                        size="x-small"
-                        icon
-                        class="ml-1"
-                        @click="showPasswordGenerator = true"
-                    >
-                        <mdi-flash  scale="175"/>
-                    </v-btn>
-                    <v-btn size="x-small" icon class="ml-1" @click="deleteClicked">
-                        <mdi-delete scale="175" />
-                    </v-btn>
+                    </template>
+                    <template v-else>
+                        <v-slide-x-transition>
+                            <v-btn v-if="focussed && resettable" size="x-small" icon class="ml-1" @click="reset">
+                                <mdi-undo scale="175"/>
+                            </v-btn>
+                        </v-slide-x-transition>
+                        <v-btn
+                            v-if="field.type === 'password'"
+                            size="x-small"
+                            icon
+                            class="ml-1"
+                            @click="revealed = !revealed"
+                        >
+                            <mdi-eye v-if="revealed" scale="175"/>
+                            <mdi-eye-off v-if="!revealed" scale="175"/>
+                        </v-btn>
+                        <v-btn
+                            v-if="field.type === 'password'"
+                            size="x-small"
+                            icon
+                            class="ml-1"
+                            @click="showPasswordGenerator = true"
+                        >
+                            <mdi-flash  scale="175"/>
+                        </v-btn>
+                        <v-btn
+                            v-if="removable"
+                            size="x-small"
+                            icon
+                            class="ml-1"
+                            :aria-label="$i18n('delete')"
+                            @click="markClicked"
+                        >
+                            <mdi-delete scale="175" />
+                        </v-btn>
+                    </template>
                 </template>
             </v-text-field>
             <PasswordGenerator
@@ -54,6 +72,13 @@
         </v-col>
     </v-row>
 </template>
+
+<style scoped>
+/* Strikes through the marked field's text. The input is the element that holds the text. */
+.kee-field-marked :deep(input) {
+    text-decoration: line-through;
+}
+</style>
 
 <script lang="ts">
 import { Field } from "../../common/model/Field";
@@ -66,14 +91,18 @@ export default {
     components: {
         PasswordGenerator
     },
-    props: ["field", "showStep"],
-    emits: ["field-value-changed", "field-deleted"],
+    // removable: false for the username and password, which the editor never lets the user remove.
+    props: ["field", "showStep", "removable"],
+    emits: ["field-value-changed", "field-marked"],
     data: () => ({
         revealed: false,
         showPasswordGenerator: false,
         focussed: false
     }),
     computed: {
+        marked: function (): boolean {
+            return !!this.field.markedForRemoval;
+        },
         renderType: function () {
             if (this.field.type === "password") {
                 return this.revealed ? "text" : "password";
@@ -98,8 +127,12 @@ export default {
         valueChanged: function (value) {
             this.$emit("field-value-changed", { uuid: this.field.uuid, value });
         },
-        deleteClicked: function () {
-            this.$emit("field-deleted", { uuid: this.field.uuid });
+        // Marks the field. The editor drops it only when the user saves.
+        markClicked: function () {
+            this.$emit("field-marked", { uuid: this.field.uuid, marked: true });
+        },
+        unmarkClicked: function () {
+            this.$emit("field-marked", { uuid: this.field.uuid, marked: false });
         },
         passwordGeneratorClosed: function (payload) {
             if (payload?.value) this.valueChanged(payload.value);

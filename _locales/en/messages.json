@@ -503,6 +503,14 @@
       "message": "Delete",
       "description": "Action button for user to delete an item within a collection. E.g. delete an entry within the list of site-specific settings overrides"
   },
+  "undo_field_removal": {
+      "message": "Undo",
+      "description": "Button in the entry editor that cancels marking a field for removal, so the field is kept when the entry is saved. Also the button's tooltip and accessible name."
+  },
+  "field_will_be_removed": {
+      "message": "Will be removed when you save",
+      "description": "Shown under a field in the entry editor that the user has marked for removal. The field is removed only when the entry is saved."
+  },
   "site_specific_settings_checkbox_explanation": {
       "message": "Settings from \"All Websites\" will apply to each section below unless you enable the setting using the checkbox next to it." ,
       "description": "Explains to the user how the site-specific settings can be enabled and what happens in the default situation"

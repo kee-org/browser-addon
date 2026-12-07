@@ -59,6 +59,7 @@ import { mapState } from "pinia";
 import { KeeLog } from "~/common/Logger";
 import GroupSelectorTree from "./GroupSelectorTree.vue";
 import { GroupListItem } from "./TreeItem.vue";
+import { hasMarkedFields, removeMarkedFields } from "../fieldRemoval";
 
 
 const recursiveFilterMap = (group: Group, filter: (grp: Group) => boolean, map: (grp: Group) => Group): Group => {
@@ -185,6 +186,15 @@ export default {
     methods: {
 
         saveEntry: function () {
+            // Fields the user marked for removal in the editor are dropped only now, on save.
+            if (hasMarkedFields(this.saveState.newEntry.fields)) {
+                const updatedSaveState = Object.assign({}, JSON.parse(JSON.stringify(this.saveState))) as SaveState;
+                updatedSaveState.newEntry = new Entry({
+                    ...updatedSaveState.newEntry,
+                    fields: removeMarkedFields(updatedSaveState.newEntry.fields)
+                });
+                this.updateSaveState(updatedSaveState);
+            }
             Port.postMessage({ action: Action.CreateEntry } as AddonMessage);
             window.close();
         },

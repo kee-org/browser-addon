@@ -1,7 +1,17 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { browserAvailable } from "../harness/browserAvailable";
 import { E2ESession } from "../harness/session";
-import { clickButton, deleteField, fieldText, openEntryEditor, setFieldText } from "../harness/popupDriver";
+import {
+    clickButton,
+    deleteField,
+    fieldText,
+    hasFieldLabel,
+    hasRemoveControl,
+    isFieldMarkedForRemoval,
+    openEntryEditor,
+    setFieldText,
+    undoFieldRemoval
+} from "../harness/popupDriver";
 import { fieldValue, submitAndOpenPopup, submitAndSaveNew, typeInto } from "../harness/saveFlow";
 import { waitFor } from "../harness/waitFor";
 import { BASE_FEATURES, FEATURE_DTO_V2, FEATURE_DTO_V2_R2 } from "../mock/keeVaultMock";
@@ -255,7 +265,10 @@ describe.skipIf(!browserAvailable())("write path, DTO v2 (save from the popup)",
         const popup = await submitAndOpenPopup(session, login);
         await session.search(popup, "personal", st => (st.searchResults ?? []).some((r: any) => r.title === "Personal login"));
         await openEntryEditor(popup, "Personal login");
+        // Remove only marks the field. It is still in the editor, disabled, until the entry is saved.
         await deleteField(popup, "Recovery code");
+        await waitFor(() => isFieldMarkedForRemoval(popup, "Recovery code"), { description: "the field marked for removal" });
+        expect(session.mock.callsTo("UpdateEntry")).toHaveLength(0);
         await clickButton(popup, "Update");
 
         const call = await waitFor(() => session.mock.callsTo("UpdateEntry")[0], { description: "UpdateEntry" });
@@ -264,6 +277,55 @@ describe.skipIf(!browserAvailable())("write path, DTO v2 (save from the popup)",
         const stored = session.mock.databases[0].entries.find(e => e.uniqueID === RICH_ENTRY_UUID)!;
         expect(stored.fields.some(f => f.valuePath === ".")).toBe(false);
         expect(stored.fields.find(f => f.valuePath === "Password")!.resolvedValue).toBe("new-pass");
+    });
+
+    it("keeps a field whose removal was undone before the update", async () => {
+        await session.connectVault({ features: V2, databases: richVault() });
+        const login = await session.openLoginPage("/login");
+        await waitFor(async () => (await fieldValue(login, "#password")) === "personal-pass", {
+            description: "autofill from the stored entry"
+        });
+        await typeInto(login, "#password", "new-pass");
+        const popup = await submitAndOpenPopup(session, login);
+        await session.search(popup, "personal", st => (st.searchResults ?? []).some((r: any) => r.title === "Personal login"));
+        await openEntryEditor(popup, "Personal login");
+        const recoveryBefore = await fieldText(popup, "Recovery code");
+        await deleteField(popup, "Recovery code");
+        await waitFor(() => isFieldMarkedForRemoval(popup, "Recovery code"), { description: "the field marked for removal" });
+        await undoFieldRemoval(popup, "Recovery code");
+        await waitFor(async () => !(await isFieldMarkedForRemoval(popup, "Recovery code")), {
+            description: "the field restored"
+        });
+        expect(await fieldText(popup, "Recovery code")).toBe(recoveryBefore);
+        await clickButton(popup, "Update");
+
+        const call = await waitFor(() => session.mock.callsTo("UpdateEntry")[0], { description: "UpdateEntry" });
+        const recovery = (call.params[0] as any).fields.find((f: any) => f.valuePath === ".");
+        expect(recovery).toBeDefined();
+        expect(recovery.page).toBe(2);
+        const stored = session.mock.databases[0].entries.find(e => e.uniqueID === RICH_ENTRY_UUID)!;
+        expect(stored.fields.some(f => f.valuePath === ".")).toBe(true);
+    });
+
+    it("gives the username and password no remove control", async () => {
+        await session.connectVault({ features: V2, databases: richVault() });
+        const login = await session.openLoginPage("/login");
+        await waitFor(async () => (await fieldValue(login, "#password")) === "personal-pass", {
+            description: "autofill from the stored entry"
+        });
+        await typeInto(login, "#password", "new-pass");
+        const popup = await submitAndOpenPopup(session, login);
+        await session.search(popup, "personal", st => (st.searchResults ?? []).some((r: any) => r.title === "Personal login"));
+        await openEntryEditor(popup, "Personal login");
+        await waitFor(() => hasFieldLabel(popup, "Recovery code"), { description: "the editor's fields" });
+
+        // The username is labelled with the page's own field name ("Email" here), so it is found
+        // by position: it is the first text field, which is what makes it the username.
+        expect(await hasFieldLabel(popup, "Email")).toBe(true);
+        expect(await hasRemoveControl(popup, "Email")).toBe(false);
+        expect(await hasRemoveControl(popup, "Password")).toBe(false);
+        // A field that is not a default one still has its remove control.
+        expect(await hasRemoveControl(popup, "Recovery code")).toBe(true);
     });
 
     // The server's UpdateEntry treats an omitted icon as "unchanged" (KEEPASSRPC_ICON_PRESERVE_ON_UPDATE.md).

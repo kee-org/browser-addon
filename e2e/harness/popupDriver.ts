@@ -165,23 +165,62 @@ export async function hoverValueTooltip(page: Page, valueText: string): Promise<
     );
 }
 
-// Deletes the field with this label. The field's delete button is the last button in its input
-// (after the reveal and generator buttons of a password field).
-export async function deleteField(page: Page, label: string): Promise<void> {
-    await waitFor(
-        () =>
-            page.evaluate((text: string) => {
-                const labelElement = Array.from(document.querySelectorAll("label")).find(
-                    l => (l.textContent ?? "").trim() === text
-                );
-                const buttons = Array.from(labelElement?.closest(".v-input")?.querySelectorAll("button") ?? []);
-                const button = buttons[buttons.length - 1] as HTMLButtonElement | undefined;
-                if (!button) return false;
-                button.click();
-                return true;
-            }, label),
-        { description: `the delete button of the "${label}" field` }
+// Clicks the button named `ariaLabel` inside the input of the field with this label. Returns false
+// when the field has no such button (the username and password have no remove control).
+async function clickFieldButton(page: Page, label: string, ariaLabel: string): Promise<boolean> {
+    return page.evaluate(
+        (text: string, name: string) => {
+            const labelElement = Array.from(document.querySelectorAll("label")).find(
+                l => (l.textContent ?? "").trim() === text
+            );
+            const button = Array.from(labelElement?.closest(".v-input")?.querySelectorAll("button") ?? []).find(
+                b => b.getAttribute("aria-label") === name
+            ) as HTMLButtonElement | undefined;
+            if (!button) return false;
+            button.click();
+            return true;
+        },
+        label,
+        ariaLabel
     );
+}
+
+// Marks the field with this label for removal by clicking its remove control. The field is kept
+// until the entry is saved. The remove control is the one named "Delete".
+export async function deleteField(page: Page, label: string): Promise<void> {
+    await waitFor(() => clickFieldButton(page, label, "Delete"), {
+        description: `the remove control of the "${label}" field`
+    });
+}
+
+// Undoes the removal mark on the field with this label, by clicking its "Undo" control.
+export async function undoFieldRemoval(page: Page, label: string): Promise<void> {
+    await waitFor(() => clickFieldButton(page, label, "Undo"), {
+        description: `the undo control of the "${label}" field`
+    });
+}
+
+// Whether the field with this label has a remove control right now.
+export async function hasRemoveControl(page: Page, label: string): Promise<boolean> {
+    return page.evaluate((text: string) => {
+        const labelElement = Array.from(document.querySelectorAll("label")).find(
+            l => (l.textContent ?? "").trim() === text
+        );
+        return !!labelElement?.closest(".v-input")?.querySelector('button[aria-label="Delete"]');
+    }, label);
+}
+
+// Whether the field with this label is marked for removal: its input is disabled and the field
+// shows the "will be removed" message.
+export async function isFieldMarkedForRemoval(page: Page, label: string): Promise<boolean> {
+    return page.evaluate((text: string) => {
+        const labelElement = Array.from(document.querySelectorAll("label")).find(
+            l => (l.textContent ?? "").trim() === text
+        );
+        const root = labelElement?.closest(".v-input");
+        const input = root?.querySelector("input") as HTMLInputElement | null;
+        return !!input?.disabled && !!root?.textContent?.includes("Will be removed when you save");
+    }, label);
 }
 
 // Whether the popup shows a field with this label (a text field or a select).
