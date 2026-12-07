@@ -23,7 +23,8 @@ const { fakeKee } = vi.hoisted(() => ({
                 entryUpdateStartedAtTimestamp: 0
             }
         },
-        configureBrowserActionIcon: null as any
+        configureBrowserActionIcon: null as any,
+        scheduleBrowserActionUpdate: null as any
     }
 }));
 
@@ -102,6 +103,7 @@ beforeEach(() => {
     } as any;
     fakeKee.findLogins = vi.fn(async () => []);
     fakeKee.configureBrowserActionIcon = vi.fn();
+    fakeKee.scheduleBrowserActionUpdate = vi.fn();
     fakeKee.persistentTabStates = new Map();
     fakeKee.tabStates = new Map([
         [
@@ -127,6 +129,35 @@ async function findMatches(p: ReturnType<typeof port>, results: Entry[]) {
     await pageMessageHandler.call(p as any, { findMatches: { uri: p.sender.url } } as any);
     return p.postMessage.mock.calls.at(-1)[0];
 }
+
+describe("matched-entry count on the toolbar badge", () => {
+    it("clears the frame's entries on a search and updates the badge", async () => {
+        const p = port(0, PAGE_A);
+        fakeKee.tabStates.get(1).frames.get(0).entries = [entry("old")];
+        await findMatches(p, [entry("e1")]);
+        expect(fakeKee.tabStates.get(1).frames.get(0).entries).toEqual([]);
+        expect(fakeKee.scheduleBrowserActionUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it("records the entries the page matched and updates the badge", async () => {
+        const matched = [entry("e1"), entry("e2")];
+        await pageMessageHandler.call(port(2, PAGE_A) as any, { entries: matched } as any);
+        expect(fakeKee.tabStates.get(1).frames.get(2).entries).toEqual(matched);
+        expect(fakeKee.scheduleBrowserActionUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the badge alone for a tab in the background", async () => {
+        fakeKee.foregroundTabId = 7;
+        try {
+            await findMatches(port(0, PAGE_A), [entry("e1")]);
+            await pageMessageHandler.call(port(0, PAGE_A) as any, { entries: [entry("e1")] } as any);
+        } finally {
+            fakeKee.foregroundTabId = 1;
+        }
+        expect(fakeKee.tabStates.get(1).frames.get(0).entries).toHaveLength(1);
+        expect(fakeKee.scheduleBrowserActionUpdate).not.toHaveBeenCalled();
+    });
+});
 
 describe("offered entries", () => {
     it("records the visible entries and replaces them on the next answer", async () => {

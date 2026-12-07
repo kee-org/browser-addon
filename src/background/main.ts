@@ -125,6 +125,9 @@ function updateForegroundTab(tabId: number) {
     if (kee && kee.foregroundTabId !== tabId) {
         // May not have set up kee yet
         kee.foregroundTabId = tabId;
+        // The badge shows the number of entries matched in the foreground tab, and the icon
+        // whether that tab has a save offer.
+        kee.configureBrowserActionIcon();
         const ports = kee.tabStates.get(tabId)?.framePorts;
         if (ports) {
             // May not have set up port yet
@@ -289,6 +292,19 @@ chrome.windows.onRemoved.addListener(windowId => void floatingPopup.onWindowRemo
 chrome.tabs.onRemoved.addListener(tabId => void floatingPopup.onTabRemoved(tabId));
 
 chrome.tabs.onRemoved.addListener(tabId => signInFlow.tabClosed(tabId));
+
+// A frame's matched entries belong to the document it showed. The next document reports its
+// own once it has matched (pages that Kee can't run in never do), so the old ones are dropped
+// now. History API navigations keep the document and don't fire this event.
+chrome.webNavigation.onCommitted.addListener(({ tabId, frameId }) => {
+    const frames = kee?.tabStates?.get(tabId)?.frames;
+    if (!frames) return;
+    frames.forEach((frame, id) => {
+        // A top-level navigation replaces every frame in the tab
+        if (frameId === 0 || id === frameId) frame.entries = [];
+    });
+    if (tabId === kee.foregroundTabId) kee.scheduleBrowserActionUpdate();
+});
 
 chrome.idle.setDetectionInterval(userBusySeconds);
 chrome.idle.onStateChanged.addListener(status => {

@@ -48,6 +48,7 @@ import { generatorLaunches, GENERATOR_CONNECT_WAIT_MS, waitUntil } from "./gener
 import { matchesLaunches } from "./matchesLaunch";
 import type { PopupPortInfo } from "./popupTarget";
 import { isStartupComplete, startupComplete } from "./startup";
+import { BROWSER_ACTION_UPDATE_DELAY_MS, matchedEntriesBadgeText } from "./actionBadge";
 
 // Order-insensitive comparison of the database file names.
 function sameFileNames(a: { fileName: string }[], b: { fileName: string }[]): boolean {
@@ -66,6 +67,7 @@ class Kee {
     utils: Utils;
     search: SearcherAll;
     foregroundTabId: number;
+    private browserActionUpdateTimer: ReturnType<typeof setTimeout>;
     currentSearchTermTimer: number;
 
     // Our link to the JSON-RPC objects required for communication with KeePass
@@ -273,9 +275,9 @@ class Kee {
                     }
                     this.browserPopupPort = p;
 
-                    //TODO:f: Do we still want to do this all the time? Even when showing
-                    // the number of matches on the label/title? Also will want to reset
-                    // the title and label so rename the method?
+                    // Opening the popup shows the user the save offer or notification that
+                    // highlighted the icon, so the highlight is removed. The badge keeps the
+                    // number of matched entries, which is still true.
                     this.resetBrowserActionColor();
                     break;
                 }
@@ -468,29 +470,41 @@ class Kee {
                 });
         }
 
+        // The entries the popup would show for the foreground tab (see onPortConnected). Each
+        // frame's entries are cleared when it asks for matches again or navigates, and replaced
+        // when the page reports what it matched, so this follows what the user can see.
         actionConfig.matchedEntries = 0;
-        //TODO:f: Support number of matched entries on the icon if we can find a way to ensure the data in the store or
-        // tabState is up to date and relevant for the current tab when this function runs.
-        // if (this.tabStates.has(this.foregroundTabId)) {
-        //     const frames = this.tabStates.get(this.foregroundTabId).frames;
-        //     const matchedFrameID = this.frameIdWithMatchedLogins(frames);
-        //     if (matchedFrameID >= 0) {
-        //         actionConfig.matchedEntries = frames.get(matchedFrameID).entries.length;
-        //     }
-        // }
+        const frames = this.tabStates.get(this.foregroundTabId)?.frames;
+        if (frames) {
+            const matchedFrameID = this.frameIdWithMatchedLogins(frames);
+            if (matchedFrameID >= 0) {
+                actionConfig.matchedEntries = frames.get(matchedFrameID).entries.length;
+            }
+        }
 
         actionConfig.connectionAvailable = this.store.state.connected;
         actionConfig.dbAvailable = this.store.state.KeePassDatabases.length > 0;
         actionConfig.notificationAvailable = this.store.state.notifications.length > 0;
 
         const iconPath = actionConfig.notificationAvailable || actionConfig.saveAvailable ? "/assets/images/highlight-48.png" : "/assets/images/48.png";
-        const text = (!actionConfig.connectionAvailable || !actionConfig.dbAvailable) ? "OFF" : (actionConfig.matchedEntries > 0 ? actionConfig.matchedEntries.toString() : "");
+        const text = (!actionConfig.connectionAvailable || !actionConfig.dbAvailable) ? "OFF" : matchedEntriesBadgeText(actionConfig.matchedEntries);
         const color = !actionConfig.connectionAvailable ? "red" : !actionConfig.dbAvailable ? "orange" : "blue";
         const title = "Kee";
         chrome.action.setIcon({ path: iconPath });
         chrome.action.setBadgeText({ text: text });
         chrome.action.setBadgeBackgroundColor({ color: color });
         chrome.action.setTitle({title: title});
+    }
+
+    // Updates the action once a burst of match changes has settled. A frame's entries are cleared
+    // when it asks for matches and set again moments later, when the page reports what it matched,
+    // so updating at once would make the count flicker.
+    scheduleBrowserActionUpdate() {
+        clearTimeout(this.browserActionUpdateTimer);
+        this.browserActionUpdateTimer = setTimeout(() => {
+            this.browserActionUpdateTimer = undefined;
+            this.configureBrowserActionIcon();
+        }, BROWSER_ACTION_UPDATE_DELAY_MS);
     }
 
     resetBrowserActionColor() {

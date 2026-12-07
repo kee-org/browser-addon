@@ -411,12 +411,9 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
             KeeLog.debug("Page port closed before the search result could be delivered");
         }
 
-        //TODO:f: content scripts are responsible for recording the results from the searches they initiated into the shared data store (and updating the set of results when the active tab is changed).
-        // Maybe in future we can find a way to handle that in the background worker so we can immediately ask the browser action icon to update using the results.
-        // Potential workaround if required is to force a "number of matched results" parameter in the call to this update function but yuk.
-        //configureBrowserActionIcon();
-        //TODO:f: would be nice to show number of matching results on browser action icon but either need another async call from the page (yuk) or to store the matched logins in the main store rather than passing them on the message object.
-        //TODO:f: putting in main store will probably help with other new features too.
+        // This frame's entries were cleared above. If the page matches any of them to a form it
+        // reports them (msg.entries below), usually before the scheduled update runs.
+        if (this.sender.tab.id === kee.foregroundTabId) kee.scheduleBrowserActionUpdate();
     }
     if (msg.removeNotification) {
         kee.removeUserNotifications((n: KeeNotification) => n.id != msg.removeNotification);
@@ -430,11 +427,14 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
     }
     if (msg.entries) {
         // Sent by the page after matching, when its most relevant form has matching entries.
-        // Read by frameIdWithMatchedLogins when the popup opens.
+        // Read by frameIdWithMatchedLogins when the popup opens and for the toolbar badge.
         kee.tabStates.get(this.sender.tab.id).frames.get(this.sender.frameId).entries =
             msg.entries;
         // The context menu lists these, and was probably built before they were known
-        if (this.sender.tab.id === kee.foregroundTabId) commandManager.setupContextMenuItems();
+        if (this.sender.tab.id === kee.foregroundTabId) {
+            commandManager.setupContextMenuItems();
+            kee.scheduleBrowserActionUpdate();
+        }
     }
     if (msg.filledLoginSubmitted) {
         const rememberFlow = configManager.current.rememberSignInFlow;
