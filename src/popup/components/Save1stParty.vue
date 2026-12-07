@@ -24,11 +24,12 @@ v-if="crossSiteParts" border="top" border-color="warning" type="warning" :icon="
         </v-alert>
         <v-slide-y-transition>
             <v-container class="my-3 pa-0" style="padding: 0px;">
+                <!-- Autofocus only for a new entry. Vuetify focuses it ~50 ms after the field shows, which would take the focus from a field the user has just clicked when editing an existing entry. -->
                 <v-row>
                     <v-col>
                         <v-text-field
 :label="$i18n('title')" :model-value="saveState.newEntry.title" variant="filled"
-                            density="comfortable" hide-details="auto" type="text" autofocus
+                            density="comfortable" hide-details="auto" type="text" :autofocus="!editingExisting"
                             @update:model-value="setTitle" @focus="onTitleFocus" @blur="onTitleBlur">
                             <template v-if="titleFocussed && resettableTitle" #append>
                                     <v-btn size="x-small" icon class="ml-1" @click="resetTitle">
