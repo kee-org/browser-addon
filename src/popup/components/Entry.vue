@@ -175,6 +175,7 @@ import { createTabNearTarget, getTargetTab, updateTargetTabUrl } from "../target
 import { expiryChip, expiryExactText, expiryTooltip } from "../../common/expiryDisplay";
 import { matchedStepMarker } from "../stepMarker";
 import { entryDatabaseLabel } from "../entryDatabase";
+import { expandedNeedsDetails } from "../searchRefresh";
 
 export default {
     components: { Field },
@@ -291,6 +292,13 @@ export default {
             return !!e && Entry.isMultiStep(e);
         }
     },
+    watch: {
+        // A search refresh replaces the summary of an entry that is still expanded. The new summary
+        // has no details yet, so they are asked for again and the card stays open.
+        entrySummary: function (newVal: EntrySummary) {
+            if (expandedNeedsDetails(this.expanded, newVal?.fullDetails)) this.requestFullDetails();
+        }
+    },
     methods: {
         // Drops the sign-in flow so the page re-ranks its entries. The list is stale afterwards, so the
         // popup closes, as the preferred-entry toggle does.
@@ -308,14 +316,17 @@ export default {
         },
         showFullDetails() {
             if (!this.expanded && !this.entrySummary.fullDetails) {
-                Port.postMessage({
-                    findMatches: {
-                        uuid: this.entrySummary.uuid,
-                        DBfilename: this.entrySummary.dbFileName
-                    }
-                } as AddonMessage);
+                this.requestFullDetails();
             }
             this.expanded = true;
+        },
+        requestFullDetails() {
+            Port.postMessage({
+                findMatches: {
+                    uuid: this.entrySummary.uuid,
+                    DBfilename: this.entrySummary.dbFileName
+                }
+            } as AddonMessage);
         },
         hideFullDetails() {
             this.expanded = false;

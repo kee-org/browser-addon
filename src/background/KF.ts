@@ -583,8 +583,13 @@ class Kee {
         this.store.updateKeePassDatabases(newDatabases);
         fieldHints.clear();
         this.store.updateActiveKeePassDatabaseIndex(newDatabaseActiveIndex);
-        this.store.updateSearchResults(null);
-        this.store.updateCurrentSearchTerm(null);
+        // The search term and results are kept while a database is open. The popup searches the
+        // databases itself and runs the search again when KeePassDatabases changes (see
+        // SearchInput.vue). With every database closed or locked, nothing is kept.
+        if (newDatabases.length === 0) {
+            this.store.updateSearchResults(null);
+            this.store.updateCurrentSearchTerm(null);
+        }
 
         KeeLog.info("Number of databases open: " + newDatabases.length);
 

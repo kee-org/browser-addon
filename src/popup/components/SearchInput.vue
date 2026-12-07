@@ -15,6 +15,7 @@ import { KeeLog } from "../../common/Logger";
 import { EntrySummary } from "../../common/model/EntrySummary";
 import { mapState } from "pinia";
 import { Database } from "../../common/model/Database";
+import { searchNeedsRerun } from "../searchRefresh";
 
 export default {
     setup() {
@@ -32,10 +33,14 @@ export default {
     watch: {
         KeePassDatabases: function (newState: Database[], oldState: Database[]) {
             this.onDBChanged();
+            // A refresh (for example when KeePass reports a change) keeps the search term, so its results are recomputed.
+            this.rerunSearch();
         }
     },
     created() {
         this.onDBChanged();
+        // The popup can open with a term and results kept from before; they may be out of date.
+        this.rerunSearch();
     },
     methods: {
         onDBChanged() {
@@ -51,6 +56,10 @@ export default {
                     expiredEntriesMode: configManager.current.expiredEntriesMode
                 }
             );
+        },
+        rerunSearch() {
+            if (!searchNeedsRerun(this.currentSearchTerm)) return;
+            this.search.execute(this.currentSearchTerm, this.onSearchComplete.bind(this), []);
         },
         onSearchComplete(entrySummaries: EntrySummary[]) {
             KeeLog.debug("onSearchComplete");

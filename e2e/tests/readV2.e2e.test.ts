@@ -13,6 +13,7 @@ import {
     loginVault
 } from "../mock/fixtures";
 import { defaultLoginFields, type WireBehaviour } from "../mock/vaultModel";
+import { expandEntry } from "../harness/popupDriver";
 
 const V2 = [...BASE_FEATURES, FEATURE_DTO_V2, FEATURE_DTO_V2_R2];
 
@@ -174,5 +175,43 @@ describe.skipIf(!browserAvailable())("read path, DTO v2", () => {
             },
             { description: "the new entry in the popup's database state" }
         );
+    });
+
+    it("keeps the popup's search and an expanded result, showing its new details, after a refresh", async () => {
+        await session.connectVault({ features: V2, databases: defaultVault() });
+        const popup = await session.openPopup();
+        await session.search(popup, "login", st =>
+            (st.searchResults ?? []).some(r => r.title === "Personal login")
+        );
+        await expandEntry(popup, "Personal login");
+
+        // The card of the "Personal login" result: its text, and whether its details are open.
+        const personalCard = () =>
+            popup.evaluate(() => {
+                const title = Array.from(document.querySelectorAll(".v-col.text-truncate")).find(
+                    e => (e.textContent ?? "").trim() === "Personal login" && (e as HTMLElement).offsetParent !== null
+                );
+                const card = title?.closest("[tabindex]");
+                return { text: card?.textContent ?? "", expanded: !!card?.querySelector("i.mdi-pencil") };
+            });
+        expect((await personalCard()).text).toContain("alice");
+
+        const personal = session.mock.databases[0].entries.find(e => e.title === "Personal login");
+        personal.fields = defaultLoginFields("carol", "carol-pass");
+        await session.signal(4);
+
+        await waitFor(
+            async () => {
+                const card = await personalCard();
+                return card.expanded && card.text.includes("carol");
+            },
+            { description: "the expanded card to show the refreshed username" }
+        );
+
+        const state = await session.popupState(popup);
+        expect(state.currentSearchTerm).toBe("login");
+        expect(await popup.$eval("#searchBox", el => (el as HTMLInputElement).value)).toBe("login");
+        expect(state.searchResults.some(r => r.title === "Personal login")).toBe(true);
+        expect(state.searchResults.some(r => r.title === "Work login")).toBe(true);
     });
 });
