@@ -35,6 +35,9 @@ async function setupPage() {
 }
 
 function loadInitialConfig() {
+    (document.getElementById("pref_alwaysOpenFloatingPopup_label") as HTMLInputElement).checked =
+        !!configManager.current.alwaysOpenFloatingPopup;
+
     (document.getElementById("pref_searchAllOpenDBs_label") as HTMLInputElement).checked =
         configManager.current.searchAllOpenDBs ? configManager.current.searchAllOpenDBs : null;
 
@@ -114,6 +117,9 @@ function loadInitialConfig() {
 }
 
 function setupInputListeners() {
+    document
+        .getElementById("pref_alwaysOpenFloatingPopup_label")
+        .addEventListener("change", saveAlwaysOpenFloatingPopup);
     document
         .getElementById("pref_searchAllOpenDBs_label")
         .addEventListener("change", saveSearchAllOpenDBs);
@@ -961,6 +967,15 @@ function findSiteConfigValues(
             );
         }
     }
+}
+
+function saveAlwaysOpenFloatingPopup(e) {
+    e.preventDefault();
+    configManager.setASAP({
+        alwaysOpenFloatingPopup: (
+            document.getElementById("pref_alwaysOpenFloatingPopup_label") as HTMLInputElement
+        ).checked
+    });
 }
 
 function saveSearchAllOpenDBs(e) {

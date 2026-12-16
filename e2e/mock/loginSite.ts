@@ -34,6 +34,12 @@ const PAGES: Record<string, string> = {
     <label>Recovery code <input type="password" name="recovery"></label>
     <button type="submit">Sign in</button>
 </form>`,
+    // A page that opens the sign-in page in a window without a toolbar, as many sites do (OAuth and
+    // "Sign in with ..." flows). window.open needs the user's click, so a test clicks the button.
+    "/opener": "<button id=\"open-signin\" type=\"button\" onclick=\"window.open('/login', 'signin', 'popup,width=520,height=600')\">Sign in</button>",
+    // A login form inside an iframe, so that its frame id is not 0.
+    "/framed-login": `<h1>Framed login</h1>
+<iframe id="login-frame" src="/login" width="500" height="300"></iframe>`,
     // Where a submitted form lands.
     "/submitted": "<p id=\"submitted\">Form submitted.</p>"
 };

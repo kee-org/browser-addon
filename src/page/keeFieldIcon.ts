@@ -140,7 +140,17 @@ export class KeeFieldIcon {
             KeeLog.debug("Kee field icon clicked: asking the background to open the popup");
             try {
                 this.myPort.postMessage({
-                    action: Action.ShowMatchesInPopup
+                    action: Action.ShowMatchesInPopup,
+                    anchor: {
+                        screenX: e.screenX,
+                        screenY: e.screenY,
+                        screen: {
+                            left: (window.screen as any).availLeft ?? 0,
+                            top: (window.screen as any).availTop ?? 0,
+                            width: window.screen.availWidth,
+                            height: window.screen.availHeight
+                        }
+                    }
                 } as AddonMessage);
             } catch (postError) {
                 KeeLog.warn("Could not ask the background to open the popup: " + (postError?.message ?? postError));

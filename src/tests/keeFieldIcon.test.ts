@@ -15,9 +15,12 @@ function setup() {
 describe("KeeFieldIcon click handling", () => {
     it("asks the background to show matches in the popup when the user clicks the icon", () => {
         const { port, icon, input } = setup();
-        icon.handleEvent({ type: "click", isTrusted: true, target: input, clientX: 190, clientY: 15 } as unknown as Event);
+        icon.handleEvent({ type: "click", isTrusted: true, target: input, clientX: 190, clientY: 15, screenX: 800, screenY: 400 } as unknown as Event);
         expect(port.postMessage).toHaveBeenCalledTimes(1);
-        expect(port.postMessage).toHaveBeenCalledWith({ action: "showMatchesInPopup" });
+        expect(port.postMessage).toHaveBeenCalledWith({
+            action: "showMatchesInPopup",
+            anchor: expect.objectContaining({ screenX: 800, screenY: 400, screen: expect.any(Object) })
+        });
     });
 
     it("ignores a synthetic click on the icon", () => {

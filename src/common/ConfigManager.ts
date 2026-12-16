@@ -59,6 +59,7 @@ defaultConfig.rememberMRUDB = true;
 defaultConfig.rememberMRUGroup = true;
 defaultConfig.saveFavicons = true;
 defaultConfig.searchAllOpenDBs = true;
+defaultConfig.alwaysOpenFloatingPopup = false;
 defaultConfig.config = null;
 defaultConfig.siteConfig = defaultSiteConfig;
 defaultConfig.tutorialProgress = "";

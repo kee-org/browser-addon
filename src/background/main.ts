@@ -11,6 +11,7 @@ import { configSyncManager } from "./ConfigSyncManager";
 import { NetworkAuth } from "./NetworkAuth";
 import { isInjectableTabUrl } from "./injectableTab";
 import { pageStateOf } from "./pageState";
+import { floatingPopup } from "./floatingPopupInstance";
 import { getPasskeyManager, passkeyScripting } from "./passkeys/passkeyDeps";
 import { ensurePasskeyScriptsRegistered } from "./passkeys/registerContentScripts";
 
@@ -116,6 +117,8 @@ function onTabActivated(tabId) {
     }
 }
 
+// The floating popup (see floatingPopup.ts) is a Kee window that acts on a page; it is never the
+// page the user is working on, so it must not become the foreground tab.
 function updateForegroundTab(tabId: number) {
     if (kee && kee.foregroundTabId !== tabId) {
         // May not have set up kee yet
@@ -210,19 +213,42 @@ chrome.runtime.onInstalled.addListener(async function (details) {
     }
 });
 
+if (kee) kee.setForegroundTab = updateForegroundTab;
+
+// The browser can report the new window's focus or its tab's activation before windows.create has
+// resolved, so the floating popup is not yet known by id. The opening guard (floatingPopup.ts) is the
+// main defence; its page URL (where the browser reports it) is a backstop.
+function isPopupPageTab(tab: chrome.tabs.Tab | undefined) {
+    const url = tab?.url || tab?.pendingUrl;
+    return !!url && url.startsWith(chrome.runtime.getURL("/dist/popup/index.html"));
+}
+
 chrome.windows.onFocusChanged.addListener(async function (windowId) {
     if (KeeLog && KeeLog.debug) KeeLog.debug("Focus changed for id: " + windowId);
+    void floatingPopup.onFocusChanged(windowId);
+    if (floatingPopup.isFloatingPopupWindow(windowId)) return;
+    // While a floating popup is being opened its new window's events can arrive before its id is known
+    if (floatingPopup.shouldIgnoreWhileOpening(windowId)) return;
     if (windowId !== chrome.windows.WINDOW_ID_NONE) {
         const tabs = await chrome.tabs.query({
             active: true,
             windowId: windowId
         });
-        if (tabs[0] && tabs[0].id != null) onTabActivated(tabs[0].id);
+        if (tabs[0] && tabs[0].id != null && !isPopupPageTab(tabs[0]) && !floatingPopup.isFloatingPopupTab(tabs[0].id)) {
+            onTabActivated(tabs[0].id);
+        }
     }
 });
 
-chrome.tabs.onActivated.addListener(event => {
+chrome.tabs.onActivated.addListener(async event => {
     if (KeeLog && KeeLog.debug) KeeLog.debug("Tab activated with id: " + event.tabId);
+    if (floatingPopup.isFloatingPopupTab(event.tabId) || floatingPopup.isFloatingPopupWindow(event.windowId)) return;
+    if (floatingPopup.shouldIgnoreWhileOpening(event.windowId)) return;
+    try {
+        if (isPopupPageTab(await chrome.tabs.get(event.tabId))) return;
+    } catch {
+        // The tab has already gone
+    }
     onTabActivated(event.tabId);
 });
 
@@ -255,6 +281,10 @@ chrome.alarms.onAlarm.addListener(alarm => {
 
 // Closes the passkey consent window's request when the user closes the window (SI-8).
 chrome.windows.onRemoved.addListener(windowId => getPasskeyManager().onWindowRemoved(windowId));
+
+// The floating popup closes with its window, its page's tab, and when the user moves elsewhere
+chrome.windows.onRemoved.addListener(windowId => void floatingPopup.onWindowRemoved(windowId));
+chrome.tabs.onRemoved.addListener(tabId => void floatingPopup.onTabRemoved(tabId));
 
 chrome.idle.setDetectionInterval(userBusySeconds);
 chrome.idle.onStateChanged.addListener(status => {

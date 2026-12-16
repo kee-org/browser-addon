@@ -64,6 +64,17 @@ export interface AddonMessage {
     generatorLaunch?: GeneratorTarget;
     // Set when the popup was opened from a page field icon, and its matches were taken from that frame.
     matchesLaunch?: boolean;
+    // Where the user clicked the Kee field icon, in screen coordinates. Sent with
+    // Action.ShowMatchesInPopup so the floating popup can open next to the field. Untrusted: the
+    // background validates it.
+    anchor?: {
+        screenX: number;
+        screenY: number;
+        screen?: { left: number; top: number; width: number; height: number };
+    };
+    // Sent to the popup with its initial state: the tab it acts on. The popup cannot work this out
+    // itself when it is shown in a floating popup window (see floatingPopup.ts).
+    targetTabId?: number;
     // Text for Action.FillContextTarget. Never logged.
     value?: string;
     // Answer to an insert: the page's result, or the background's result for the popup's generator.

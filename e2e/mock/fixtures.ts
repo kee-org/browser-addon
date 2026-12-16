@@ -80,6 +80,27 @@ export function defaultVault(): MockDatabase[] {
     ];
 }
 
+export const TWO_MATCH_FIRST_TITLE = "Personal login";
+export const TWO_MATCH_SECOND_TITLE = "Second login";
+
+// Two entries that match the login page, so the user has to choose (Kee does not autofill when
+// several entries match). The first is Personal login (alice), the second Second login (carol).
+export function twoMatchVault(): MockDatabase[] {
+    const db = defaultVault().slice(0, 1);
+    db[0].entries = [
+        db[0].entries[0],
+        {
+            uniqueID: "ZW50cnktc2Vjb25kLTAwMQ==",
+            title: TWO_MATCH_SECOND_TITLE,
+            urls: ["https://login.example.com/"],
+            behaviour: "Default",
+            fields: defaultLoginFields("carol", "second-pass"),
+            dbFileName: "personal.kdbx"
+        }
+    ];
+    return db;
+}
+
 // A single database with one entry for the login page, with the given automation behaviour.
 // Used by the behaviour matrix, where each case needs exactly one matching entry.
 export function loginVault(behaviour: WireBehaviour, expiryTime?: string): MockDatabase[] {

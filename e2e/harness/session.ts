@@ -59,7 +59,12 @@ const SETTINGS_PATH = "/dist/settings/index.html";
 // The expiredEntriesMode in the stored configuration, read from the extension page's storage. The
 // configuration is split into pages (see ConfigManager.save).
 async function storedExpiredEntriesMode(page: Page): Promise<string | null> {
-    return page.evaluate(async () => {
+    return storedConfigValue(page, "expiredEntriesMode") as Promise<string | null>;
+}
+
+// One setting of the stored configuration, or null when it is not stored.
+async function storedConfigValue(page: Page, key: string): Promise<unknown> {
+    return page.evaluate(async (name: string) => {
         const count = (await chrome.storage.local.get("keeConfigPageCount"))["keeConfigPageCount"] as number;
         if (!count) return null;
         let text = "";
@@ -67,11 +72,11 @@ async function storedExpiredEntriesMode(page: Page): Promise<string | null> {
             text += (await chrome.storage.local.get("keeConfigPage" + i))["keeConfigPage" + i] ?? "";
         }
         try {
-            return JSON.parse(text).expiredEntriesMode ?? null;
+            return JSON.parse(text)[name] ?? null;
         } catch {
             return null;
         }
-    });
+    }, key);
 }
 const TARGET_TYPES_TO_WATCH = ["page", "service_worker", "worker", "background_page"];
 
@@ -200,6 +205,15 @@ export class E2ESession {
             this.vaultPage = this.startOptions.vaultInOwnWindow
                 ? await this.newMinimizedWindowPage()
                 : await this.browser.newPage();
+        }
+        // The page about to be replaced may have a request from Kee in flight, which the navigation
+        // cuts off. That is the harness's doing, so the old page is told not to report it.
+        if (this.vaultPage.url().startsWith(VAULT_ORIGIN)) {
+            await this.vaultPage
+                .evaluate(() => {
+                    (window as any).__keeMockLeaving = true;
+                })
+                .catch(() => undefined);
         }
         await this.vaultPage.goto(`${VAULT_ORIGIN}/`, { waitUntil: "load" });
         if (!this.startOptions.vaultInOwnWindow) await this.vaultPage.bringToFront();
@@ -373,6 +387,64 @@ export class E2ESession {
         return this.serviceWorkerEval("({ openPopup: __e2eHooks.openPopup, notifications: __e2eHooks.notifications })");
     }
 
+    // The context menu items Kee has created since its last removeAll (what the menu would show).
+    async contextMenuItems(): Promise<{ id: string; title: string | null; type: string }[]> {
+        return this.serviceWorkerEval("__e2eHooks.menu.slice()");
+    }
+
+    // The properties of every chrome.windows.create call Kee has made (the floating popup).
+    async windowsCreateCalls(): Promise<any[]> {
+        return this.serviceWorkerEval("__e2eHooks.windowsCreate.slice()");
+    }
+
+    // Turns the Firefox-like window behaviour of the staged background on or off (see
+    // e2e/harness/menuHooks.ts): windows.create resolves late, and the tabs of a new window report
+    // url "about:blank" and no pendingUrl until then. Turn it off again (false) when the test is done.
+    async setFirefoxLikeWindows(on: boolean): Promise<void> {
+        await this.serviceWorkerEval(`(__e2eHooks.firefoxLikeWindows = ${on}, true)`);
+    }
+
+    // Forgets the recorded chrome.windows.create calls.
+    async clearWindowsCreateCalls(): Promise<void> {
+        await this.serviceWorkerEval("(__e2eHooks.windowsCreate.length = 0, true)");
+    }
+
+    // The ids of the frames of a tab, as the browser numbers them (0 is the top frame).
+    async frameIdsOf(tabId: number): Promise<{ frameId: number; url: string }[]> {
+        return this.serviceWorkerEval(
+            `chrome.webNavigation.getAllFrames({ tabId: ${tabId} }).then(fs => (fs ?? []).map(f => ({ frameId: f.frameId, url: f.url })))`
+        );
+    }
+
+    // The type ("normal", "popup", ...) of the browser window that holds a tab.
+    async windowTypeOfTab(tabId: number): Promise<string> {
+        return this.serviceWorkerEval(
+            `chrome.tabs.get(${tabId}).then(t => chrome.windows.get(t.windowId)).then(w => w.type)`
+        );
+    }
+
+    // The windows of type "popup" that show Kee's popup page (the floating popup).
+    async floatingPopupWindows(): Promise<{ id: number; type: string; left: number; top: number; width: number; height: number }[]> {
+        return this.serviceWorkerEval(
+            `chrome.windows.getAll({ populate: true, windowTypes: ["popup"] }).then(ws => ws
+                .filter(w => (w.tabs ?? []).some(t => (t.url || t.pendingUrl || "").endsWith(${JSON.stringify(POPUP_PATH)})))
+                .map(w => ({ id: w.id, type: w.type, left: w.left, top: w.top, width: w.width, height: w.height })))`
+        );
+    }
+
+    // Clicks the button of an opener page (see LoginSite's /opener) that opens the sign-in page in a
+    // popup window with window.open(), with a real (trusted) click, and returns the page of the
+    // new window. Chromium gives that window the type "popup", with no toolbar.
+    async openSigninWindow(opener: Page, pathSuffix = "/login"): Promise<Page> {
+        const created = this.browser.waitForTarget(t => t.type() === "page" && t.url().endsWith(pathSuffix), {
+            timeout: 15000
+        });
+        await opener.click("#open-signin");
+        const page = await (await created).page();
+        if (!page) throw new Error("The sign-in window did not give a page");
+        return page;
+    }
+
     // The id that Chromium gave the tab showing this page.
     async tabIdOf(page: Page): Promise<number> {
         const url = page.url();
@@ -524,6 +596,25 @@ export class E2ESession {
             await page.select("#pref_expiredEntriesMode_desc", mode);
             await waitFor(async () => (await storedExpiredEntriesMode(page)) === mode, {
                 description: `the stored expired-entries mode to be "${mode}"`
+            });
+        } finally {
+            await page.close().catch(() => undefined);
+        }
+    }
+
+    // Sets "Always open Kee's popup in its own window" through the settings page, as a user does, and
+    // waits until the stored configuration has it. Restore it (false) when the test is done.
+    async setAlwaysOpenFloatingPopup(on: boolean): Promise<void> {
+        const page = await this.browser.newPage();
+        try {
+            await page.goto(`chrome-extension://${this.extensionId}${SETTINGS_PATH}`, {
+                waitUntil: "domcontentloaded"
+            });
+            await page.waitForSelector("#pref_alwaysOpenFloatingPopup_label", { timeout: 15000 });
+            const checked = await page.$eval("#pref_alwaysOpenFloatingPopup_label", el => (el as HTMLInputElement).checked);
+            if (checked !== on) await page.click("#pref_alwaysOpenFloatingPopup_label");
+            await waitFor(async () => (await storedConfigValue(page, "alwaysOpenFloatingPopup")) === on, {
+                description: `the stored alwaysOpenFloatingPopup to be ${on}`
             });
         } finally {
             await page.close().catch(() => undefined);

@@ -16,6 +16,7 @@ import { EntrySummary } from "../../common/model/EntrySummary";
 import { siteEntryDetails } from "../siteEntryDetails";
 import { siteEntriesSectionEntries } from "../siteEntriesSection";
 import { KeeLog } from "../../common/Logger";
+import { getTargetTab } from "../targetTab";
 import { configManager } from "../../common/ConfigManager";
 
 // Lists the saved entries for the tab the popup was opened on when no login form was detected
@@ -52,7 +53,7 @@ export default {
     },
     async mounted() {
         try {
-            const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+            const tab = await getTargetTab();
             this.tabUrl = tab?.url ?? "";
         } catch (e) {
             KeeLog.warn("Could not read the current tab URL: " + e);

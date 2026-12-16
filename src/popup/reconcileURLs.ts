@@ -1,9 +1,10 @@
+import { getTargetTab } from "./targetTab";
 import { getAllFrameURLs } from "./getAllFrameURLs";
 import { KeeURL } from "../common/KeeURL";
 
 export async function reconcileURLs(oldUrls: string[], submittedUrl?: string) {
     const currentTab = !submittedUrl
-        ? (await chrome.tabs.query({ active: true, currentWindow: true }))[0]
+        ? await getTargetTab()
         : null;
 
     // primary url to compare against entry being edited

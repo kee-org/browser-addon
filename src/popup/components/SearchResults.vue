@@ -34,6 +34,7 @@ v-for="(entry, index) of deduplicatedSearchResults" :key="entry.uuid" :ref="setN
 <script lang="ts">
 import Entry from "./Entry.vue";
 import { KeeLog } from "../../common/Logger";
+import { getTargetTab } from "../targetTab";
 import { EntrySummary } from "../../common/model/EntrySummary";
 import { Entry as ModelEntry } from "../../common/model/Entry";
 import { SearcherMatchedOnly } from "../../common/SearcherMatchedOnly";
@@ -121,7 +122,7 @@ export default {
     },
     async mounted() {
         try {
-            const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+            const tab = await getTargetTab();
             this.tabUrl = tab?.url ?? "";
         } catch (e) {
             KeeLog.warn("Could not read the current tab URL: " + e);

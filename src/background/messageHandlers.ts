@@ -10,6 +10,7 @@ import { Entry } from "../common/model/Entry";
 import { isHiddenByExpiry } from "../common/expiry";
 import { iconForSave } from "../common/saveIcon";
 import { kee } from "./KF";
+import { commandManager } from "./commands";
 import { fieldHints } from "./fieldHints";
 import { accountManager } from "./AccountManager";
 import { rememberMruGroup } from "./mruGroup";
@@ -18,6 +19,8 @@ import { contextTargets } from "./contextTarget";
 import { generatorLaunches } from "./generatorLaunch";
 import { passwordRulesAttribute } from "../common/passwordRules";
 import { ContextInserter, isKeeExtensionSender } from "./contextInsert";
+import { sanitiseAnchor } from "./floatingPopup";
+import { checkFillTarget } from "./popupTarget";
 import { classifySubmission, shouldWithdrawPending, updateTargetOf } from "./submittedDataClassifier";
 
 
@@ -61,12 +64,13 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
             url: "https://www.kee.pm/upgrade-kprpc"
         });
     }
+    const popupTabId = kee.popupTargetTabId(this);
     if (msg.action == Action.GetPasswordProfiles) {
         const passwordProfiles = await kee.getPasswordProfiles();
         kee.store.updatePasswordProfiles(passwordProfiles);
         kee.store.updateSiteRules(
             await kee.siteRulesForGenerator(
-                kee.tabStates.get(kee.foregroundTabId)?.url,
+                kee.tabStates.get(popupTabId)?.url,
                 passwordRulesAttribute(msg.passwordRules)
             )
         );
@@ -75,12 +79,12 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
         const generatedPassword =
             msg.passwordProfile === SITE_RULES_PROFILE
                 ? await generateForSiteRules(
-                      kee.tabStates.get(kee.foregroundTabId)?.url,
+                      kee.tabStates.get(popupTabId)?.url,
                       passwordRulesAttribute(msg.passwordRules)
                   )
                 : await kee.generatePassword(
                       msg.passwordProfile,
-                      msg.url ?? kee.tabStates.get(kee.foregroundTabId)?.url ?? "unknown URL"
+                      msg.url ?? kee.tabStates.get(popupTabId)?.url ?? "unknown URL"
                   );
         if (generatedPassword) {
             kee.store.updateGeneratedPassword(generatedPassword);
@@ -93,7 +97,7 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
     if (msg.action === Action.InsertGeneratedPassword) {
         // Only Kee's own extension pages may ask for an insert. The password is passed on, never logged.
         if (!isKeeExtensionSender(this.sender?.url, chrome.runtime.getURL(""))) return;
-        const insertResult = await contextInserter.insert(kee.foregroundTabId, msg.generatedPassword);
+        const insertResult = await contextInserter.insert(popupTabId, msg.generatedPassword);
         try {
             this.postMessage({ insertResult } as AddonMessage);
         } catch (e) {
@@ -145,7 +149,7 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
             );
 
             // Might be changed by the user before KPRPC says all worked OK
-            const tabId = kee.foregroundTabId;
+            const tabId = popupTabId;
             const clearSubmittedData = () => {
                 if (kee.persistentTabStates.get(tabId)?.items?.length > 0) {
                     kee.persistentTabStates.get(
@@ -174,10 +178,21 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
     }
 
     if (msg.action == Action.ManualFill && msg.selectedEntryIndex != null) {
-        kee.tabStates
-            .get(kee.foregroundTabId)
-            .framePorts.get(msg.frameId || 0)
-            .postMessage(msg);
+        const given = kee.popupPorts.get(this)?.given;
+        const check = checkFillTarget(
+            given,
+            msg.frameId,
+            given ? kee.tabStates.get(given.tabId)?.framePorts.get(given.frameId) : undefined
+        );
+        if (check.ok === true) {
+            try {
+                kee.tabStates.get(given.tabId).framePorts.get(given.frameId).postMessage(msg);
+            } catch (e) {
+                KeeLog.info("Not filling: the page could not be reached");
+            }
+        } else {
+            KeeLog.info("Not filling: " + check.reason);
+        }
     }
 
     if (msg.action === Action.OpenKeePass) {
@@ -211,7 +226,7 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
         kee.launchLoginEditor(msg.loginEditor.uuid, msg.loginEditor.DBfilename);
     }
     if (msg.action === Action.DetectForms) {
-        kee.tabStates.get(kee.foregroundTabId).framePorts.forEach(port => {
+        kee.tabStates.get(popupTabId)?.framePorts.forEach(port => {
             port.postMessage({
                 action: Action.DetectForms
             });
@@ -253,6 +268,8 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
 
     if (msg.findMatches) {
         kee.tabStates.get(this.sender.tab.id).frames.get(this.sender.frameId).entries = [];
+        // The context menu may be listing entries from this frame's previous page
+        if (this.sender.tab.id === kee.foregroundTabId) commandManager.setupContextMenuItems();
         const result = await kee.findLogins(
             msg.findMatches.uri,
             null,
@@ -298,6 +315,8 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         //TODO:f: When/how is this msg sent? it might be somewhere we can trigger the browser action button update to display the number of matched items.
         kee.tabStates.get(this.sender.tab.id).frames.get(this.sender.frameId).entries =
             msg.entries;
+        // The context menu lists these, and was probably built before they were known
+        if (this.sender.tab.id === kee.foregroundTabId) commandManager.setupContextMenuItems();
     }
     if (msg.filledLoginSubmitted) {
         // The user submitted the credentials Kee filled in. If that completes a pending offer for the
@@ -384,7 +403,7 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         kee.configureBrowserActionIcon();
     }
     if (msg.action === Action.ShowMatchesInPopup) {
-        kee.showMatchesInPopup(this.sender.tab.id, this.sender.frameId);
+        kee.showMatchesInPopup(this.sender.tab.id, this.sender.frameId, sanitiseAnchor(msg.anchor));
         return;
     }
     if (msg.action === Action.PageHide) {

@@ -24,6 +24,14 @@ import { VaultProtocol } from "../common/VaultProtocol";
 import { SessionType } from "../common/SessionType";
 import { Action } from "../common/Action";
 import { openPopupWithRetry } from "./popupOpener";
+import { floatingPopup } from "./floatingPopupInstance";
+import {
+    FLOATING_POPUP_MATCHES_WIDTH,
+    FLOATING_POPUP_WIDTH,
+    shouldOpenFloatingPopupFirst,
+    windowHasToolbar,
+    type ScreenAnchor
+} from "./floatingPopup";
 import { getPasskeyManager } from "./passkeys/passkeyDeps";
 import { Database } from "../common/model/Database";
 import { Entry } from "../common/model/Entry";
@@ -37,6 +45,7 @@ import type { GeneratorSiteRules } from "../common/passwordRulesProfile";
 import { contextTargets, type ContextTarget } from "./contextTarget";
 import { generatorLaunches, GENERATOR_CONNECT_WAIT_MS, waitUntil } from "./generatorLaunch";
 import { matchesLaunches } from "./matchesLaunch";
+import type { PopupPortInfo } from "./popupTarget";
 import { isStartupComplete, startupComplete } from "./startup";
 
 class Kee {
@@ -57,6 +66,8 @@ class Kee {
     urlToOpenOnStartup: string;
 
     browserPopupPort: Partial<chrome.runtime.Port>;
+    // What each connected popup page was given (see popupTarget.ts). Entries go when the port does.
+    popupPorts = new WeakMap<object, PopupPortInfo>();
     vaultPort: Partial<chrome.runtime.Port>;
     onPortConnected: (p: chrome.runtime.Port) => void;
 
@@ -138,6 +149,17 @@ class Kee {
                     break;
                 case "browserPopup": {
                     clearTimeout(this.currentSearchTermTimer);
+                    // A floating popup proves which launch it belongs to with the one-time token in its
+                    // URL. p.sender.url is set by the browser, so a web page cannot forge it, and only
+                    // Kee's own pages count. A token that is used or unknown gives the toolbar popup's
+                    // behaviour (the foreground tab).
+                    const popupInfo: PopupPortInfo = {};
+                    this.popupPorts.set(p, popupInfo);
+                    if (p.sender?.id === chrome.runtime.id) {
+                        const launch = floatingPopup.claimFromSenderUrl(p.sender?.url);
+                        if (launch) popupInfo.floatingTabId = launch.tabId;
+                    }
+                    const popupTabId = popupInfo.floatingTabId ?? this.foregroundTabId;
                     p.onMessage.addListener(browserPopupMessageHandler.bind(p));
                     p.onDisconnect.addListener(() => {
                         this.browserPopupPort = {
@@ -153,9 +175,9 @@ class Kee {
                     let submittedData: any = null;
                     let loginsFound = false;
 
-                    if (this.persistentTabStates.get(this.foregroundTabId)) {
+                    if (this.persistentTabStates.get(popupTabId)) {
                         this.persistentTabStates
-                            .get(this.foregroundTabId)
+                            .get(popupTabId)
                             .items.forEach(item => {
                                 if (item.itemType === "submittedData") {
                                     submittedData = item.submittedData;
@@ -164,21 +186,22 @@ class Kee {
                     }
 
                     const matchedLogins: any = {};
-                    if (this.tabStates.has(this.foregroundTabId)) {
-                        const frames = this.tabStates.get(this.foregroundTabId).frames;
+                    if (this.tabStates.has(popupTabId)) {
+                        const frames = this.tabStates.get(popupTabId).frames;
                         const matchedFrameID = this.frameIdWithMatchedLogins(frames);
                         if (matchedFrameID >= 0) {
                             loginsFound = true;
                             matchedLogins.entries = frames.get(matchedFrameID).entries;
                             matchedLogins.frameId = matchedFrameID;
-                            matchedLogins.tabId = this.foregroundTabId;
+                            matchedLogins.tabId = popupTabId;
+                            popupInfo.given = this.givenFrame(popupTabId, matchedFrameID);
                         }
                     }
 
                     // Set when the popup was opened from a page field icon: show that frame's matches.
                     // A launch whose frame has no entries is dropped and the normal popup is shown.
                     let matchesLaunch = false;
-                    const launch = matchesLaunches.consume(this.foregroundTabId);
+                    const launch = matchesLaunches.consume(popupTabId);
                     if (launch) {
                         const launchFrame = this.tabStates.get(launch.tabId)?.frames.get(launch.frameId);
                         if (launchFrame?.entries?.length) {
@@ -187,6 +210,7 @@ class Kee {
                             matchedLogins.frameId = launch.frameId;
                             matchedLogins.tabId = launch.tabId;
                             matchesLaunch = true;
+                            popupInfo.given = this.givenFrame(launch.tabId, launch.frameId);
                         }
                     }
 
@@ -214,6 +238,14 @@ class Kee {
                     const connectMessage = {
                         initialState: this.store.state
                     } as AddonMessage;
+                    // A popup page in a tab of its own (the floating popup, see floatingPopup.ts)
+                    // cannot use the active tab of its window, so it is told which tab it acts on.
+                    // The toolbar popup has no sender tab and keeps finding the active tab itself.
+                    if (popupInfo.floatingTabId !== undefined) {
+                        connectMessage.targetTabId = popupInfo.floatingTabId;
+                    } else if (p.sender?.tab?.id !== undefined) {
+                        connectMessage.targetTabId = this.foregroundTabId;
+                    }
                     if (generatorLaunch) connectMessage.generatorLaunch = generatorLaunch.target;
                     if (matchesLaunch) connectMessage.matchesLaunch = true;
 
@@ -289,7 +321,12 @@ class Kee {
                         `Registering page port (tab ${tabId}, frame ${frameId}). Replaces an earlier port: ` +
                             this.tabStates.get(tabId).framePorts.has(frameId)
                     );
+                    const hadEntries = this.tabStates.get(tabId).frames.get(frameId)?.entries?.length > 0;
                     this.tabStates.get(tabId).frames.set(frameId, new FrameState());
+                    // Entries from the previous page of this frame were just discarded
+                    if (hadEntries && tabId === this.foregroundTabId) {
+                        commandManager.setupContextMenuItems();
+                    }
                     this.tabStates.get(tabId).framePorts.set(frameId, p);
                     p.postMessage(connectMessage);
                     break;
@@ -1019,27 +1056,91 @@ class Kee {
     }
 
     // Opens the popup for a launch (see generatorLaunch.ts and matchesLaunch.ts). The launch stays
-    // recorded for a few seconds, so a popup that the user opens by hand will still use it. If the
-    // browser refuses at first (e.g. Firefox shows its form history dropdown under the focused field),
-    // the frames of tabId are asked to blur their focused field and the popup is opened again (see
-    // popupOpener.ts). The notification is the fallback for when that fails too, or for browsers
-    // that cannot open the popup from code.
-    private openPopup(tabId: number, fallbackTitleKey: string, fallbackMessageKey: string) {
+    // recorded for a few seconds, so a popup that the user opens by hand will still use it.
+    // The toolbar popup is used unless the floating popup is needed (see floatingPopup.ts): the
+    // user always wants it, the tab's window has no toolbar, or the browser cannot open the toolbar
+    // popup from code. If the browser refuses the toolbar popup at first (e.g. Firefox shows its
+    // form history dropdown under the focused field), the frames of tabId are asked to blur their
+    // focused field and the popup is opened again (see popupOpener.ts). The floating popup is the
+    // fallback for when that fails too, and the notification is the last resort.
+    // Looking up the tab's window first is fine even though this runs in the turn of the user's
+    // click: Firefox 149+ and Chromium 127+ need no user gesture for openPopup, and the floating
+    // popup is a window the extension may always create.
+    private async openPopup(
+        tabId: number,
+        fallbackTitleKey: string,
+        fallbackMessageKey: string,
+        fallbackNoToolbarMessageKey: string,
+        anchor?: ScreenAnchor,
+        floatingWidth: number = FLOATING_POPUP_WIDTH
+    ) {
+        let targetWindowId: number | undefined;
+        let targetWindowType: string | undefined;
+        try {
+            const tab = await chrome.tabs.get(tabId);
+            targetWindowId = tab.windowId;
+            targetWindowType = (await chrome.windows.get(tab.windowId)).type;
+        } catch (e) {
+            KeeLog.debug("Could not look up the window of tab " + tabId + ": " + e);
+        }
+
+        const openFloating = async () => {
+            if (targetWindowId === undefined) return false;
+            // The popup is bound to the tab by a launch token, but the foreground tab (used by the
+            // menu and the toolbar) must still be the page the user was using
+            if (this.foregroundTabId !== tabId) this.setForegroundTab(tabId);
+            const opened = await floatingPopup.open({ tabId, windowId: targetWindowId }, anchor, floatingWidth);
+            // Events for the new window can still have got in before the guard or after it ended
+            if (this.foregroundTabId !== tabId) this.setForegroundTab(tabId);
+            return opened;
+        };
+
+        const openPopupSupported = !!chrome.action.openPopup;
+        if (
+            shouldOpenFloatingPopupFirst({
+                alwaysOpenFloatingPopup: !!configManager.current.alwaysOpenFloatingPopup,
+                targetWindowType,
+                openPopupSupported
+            })
+        ) {
+            if (await openFloating()) return;
+            KeeLog.warn("Could not open the floating popup");
+        }
+        // If it failed above, the toolbar popup is worth a try when the browser has one
+
         void openPopupWithRetry({
-            openPopup: chrome.action.openPopup ? () => chrome.action.openPopup() : undefined,
+            openPopup: openPopupSupported ? () => chrome.action.openPopup() : undefined,
             dismissPageOverlays: () => this.dismissFieldOverlays(tabId),
             log: (message, level) => (level === "warn" ? KeeLog.warn(message) : KeeLog.debug(message)),
-            fallback: reason => {
+            fallback: async reason => {
                 KeeLog.warn("Could not open the Kee popup automatically: " + reason);
+                if (await openFloating()) return;
                 chrome.notifications.create({
                     type: "basic",
                     iconUrl: chrome.runtime.getURL("/assets/images/128.png"),
                     title: $STR(fallbackTitleKey),
-                    message: $STR(fallbackMessageKey)
+                    message: $STR(windowHasToolbar(targetWindowType) ? fallbackMessageKey : fallbackNoToolbarMessageKey)
                 });
             }
         });
     }
+
+    // The tab that a popup page acts on: the tab its floating launch was for, or the foreground tab
+    // for the toolbar popup. port is the popup's port (the message handler's `this`).
+    popupTargetTabId(port?: object): number {
+        const info = this.popupPorts.get(port ?? this.browserPopupPort);
+        return info?.floatingTabId ?? this.foregroundTabId;
+    }
+
+    private givenFrame(tabId: number, frameId: number) {
+        const pagePort = this.tabStates.get(tabId)?.framePorts.get(frameId);
+        return pagePort ? { tabId, frameId, pagePort: pagePort as object } : undefined;
+    }
+
+    // Replaced in main.ts with the function that also tells the tab's frames about the change
+    setForegroundTab: (tabId: number) => void = tabId => {
+        this.foregroundTabId = tabId;
+    };
 
     // Every frame is asked, because the focused field can be in any of them. Only the frame whose
     // document has focus blurs anything. Messages on a port arrive in order, so a frame that was
@@ -1055,23 +1156,43 @@ class Kee {
     }
 
     private openPopupForGenerator(tabId: number) {
-        this.openPopup(tabId, "generator_open_popup_title", "generator_open_popup_message");
+        void this.openPopup(
+            tabId,
+            "generator_open_popup_title",
+            "generator_open_popup_message",
+            "generator_open_popup_message_no_toolbar"
+        );
     }
 
     // Opens the popup showing the matching entries of the page frame whose login field icon the user
     // clicked. Called in the same turn as the click (see the note on initiatePasswordGeneration).
     // A background that is still starting waits for startupComplete, as the generator does.
-    showMatchesInPopup(tabId: number, frameId: number) {
+    // anchor is where the user clicked, if known, so the floating popup can open next to it.
+    showMatchesInPopup(tabId: number, frameId: number, anchor?: ScreenAnchor) {
         KeeLog.debug(`Opening the popup with the matches of tab ${tabId}, frame ${frameId}`);
         if (!isStartupComplete()) {
             void startupComplete.then(() => {
                 matchesLaunches.begin(tabId, frameId);
-                this.openPopup(tabId, "matches_open_popup_title", "matches_open_popup_message");
+                void this.openPopup(
+                    tabId,
+                    "matches_open_popup_title",
+                    "matches_open_popup_message",
+                    "matches_open_popup_message_no_toolbar",
+                    anchor,
+                    FLOATING_POPUP_MATCHES_WIDTH
+                );
             });
             return;
         }
         matchesLaunches.begin(tabId, frameId);
-        this.openPopup(tabId, "matches_open_popup_title", "matches_open_popup_message");
+        void this.openPopup(
+                    tabId,
+                    "matches_open_popup_title",
+                    "matches_open_popup_message",
+                    "matches_open_popup_message_no_toolbar",
+                    anchor,
+                    FLOATING_POPUP_MATCHES_WIDTH
+                );
     }
 }
 
