@@ -141,6 +141,7 @@ import { $STR } from "~/common/DollarPolyfills";
 import { passwordLeakDetail, passwordLeakWarning } from "../../common/passwordLeak";
 import { configManager } from "../../common/ConfigManager";
 import { expiryStatus, readReminderDays } from "../../common/expiry";
+import { createTabNearTarget, getTargetTab, updateTargetTabUrl } from "../targetTab";
 import { expiryChip, expiryExactText, expiryTooltip } from "../../common/expiryDisplay";
 
 export default {
@@ -282,28 +283,30 @@ export default {
                 this.manualFill();
             } else {
                 // Overwriting the Kee Vault tab causes much confusion so prevent that from happening
-                const currentTab = await chrome.tabs.query({
-                    currentWindow: true,
-                    active: true,
-                    url: [
-                        "https://keevault.pm/*",
-                        "https://app-beta.kee.pm/*",
-                        "https://app-dev.kee.pm/*"
-                    ]
-                });
-                if (currentTab && currentTab.length > 0) {
-                    this.loadInNewTab();
+                // The target tab is the page the popup is for, which is not the active tab of the
+                // current window when the popup is floating
+                const targetTab = await getTargetTab();
+                // Same as the match patterns https://<host>/* , which ignore the port
+                const vaultHosts = ["keevault.pm", "app-beta.kee.pm", "app-dev.kee.pm"];
+                let targetUrl: URL | null = null;
+                try {
+                    targetUrl = new URL(targetTab?.url);
+                } catch {
+                    // No usable URL, so it is not Kee Vault
+                }
+                if (targetUrl?.protocol === "https:" && vaultHosts.includes(targetUrl.hostname)) {
+                    await this.loadInNewTab();
                 } else {
-                    this.loadInSameTab();
+                    await this.loadInSameTab();
                 }
             }
         },
-        loadInSameTab() {
-            chrome.tabs.update({ url: this.entrySummary.url });
+        async loadInSameTab() {
+            await updateTargetTabUrl(this.entrySummary.url);
             window.close();
         },
-        loadInNewTab() {
-            chrome.tabs.create({ url: this.entrySummary.url });
+        async loadInNewTab() {
+            await createTabNearTarget({ url: this.entrySummary.url });
             window.close();
         },
         manualFill() {
@@ -333,7 +336,7 @@ export default {
                     send: msg => Port.postMessage(msg)
                 });
                 if (isHttpUrl(target)) {
-                    chrome.tabs.create({ url: target });
+                    await createTabNearTarget({ url: target });
                     window.close();
                 }
             } finally {

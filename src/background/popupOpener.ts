@@ -4,7 +4,7 @@
 // So when the first attempt fails, the page frames are asked to blur their focused text field (which
 // closes such a dropdown), and the popup is opened again a moment later. Only then does the caller's
 // fallback run. Firefox 149+ and Chromium 127+ need no user gesture for openPopup, so the retry can
-// wait.
+// wait. (The caller may look up the tab's window before the first attempt for the same reason.)
 // No kee import here, so the logic can be tested on its own.
 
 // How long to wait after asking the page to blur its field before trying again. Long enough for the

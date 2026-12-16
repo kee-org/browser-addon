@@ -409,7 +409,11 @@ export class KeeVaultMock {
             fetch("/rpc", { method: "POST", body: text })
                 .then(function (r) { return r.text(); })
                 .then(function (response) { if (response) sendToExtension(response); })
-                .catch(function (err) { post("/event", { protocol: "RelayError", message: String(err) }); });
+                .catch(function (err) {
+                    // A request cut off because the harness is replacing this page (see
+                    // E2ESession.openVaultPage) is not a protocol error
+                    if (!window.__keeMockLeaving) post("/event", { protocol: "RelayError", message: String(err), method: parsed.method });
+                });
         } else if (parsed && parsed.protocol === "Error") {
             post("/event", parsed);
         }

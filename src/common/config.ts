@@ -87,6 +87,8 @@ export class Config {
     rememberMRUGroup: boolean;
     saveFavicons: boolean;
     searchAllOpenDBs: boolean;
+    // Per device: never synced with Kee Vault
+    alwaysOpenFloatingPopup: boolean;
     siteConfig: SiteConfigIndex;
     config: { url: string; config: Record<string, unknown> }[];
     tutorialProgress: string;

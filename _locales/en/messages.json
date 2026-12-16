@@ -247,6 +247,14 @@
     "message": "Save website logo/icon (favicon)",
     "description": "Whether or not Kee will save the website's icon when a new entry is saved"
   },
+  "pref_alwaysOpenFloatingPopup_label": {
+    "message": "Always open floating popup",
+    "description": "Label of a checkbox in the Appearance settings. When ticked, Kee shows its popup in a small separate window next to the login field instead of under the toolbar button."
+  },
+  "pref_alwaysOpenFloatingPopup_explanation": {
+    "message": "Kee's popup opens in a small window next to the login field instead of under Kee's toolbar button. Kee always does this in windows that have no toolbar, such as sign-in popups. Clicking Kee's toolbar button still opens the usual popup.",
+    "description": "Explanation shown under the Always open floating popup checkbox in the Appearance settings."
+  },
   "pref_searchAllOpenDBs_label": {
     "message": "Search all open Kee Vaults and KeePass databases",
     "description": ""
@@ -994,6 +1002,14 @@
   "matches_open_popup_message": {
     "message": "Click the Kee button in your browser's toolbar to choose an entry for this page.",
     "description": "Shown when Kee could not open its popup automatically to show the matching entries for a page field. The user can open it themselves."
+  },
+  "generator_open_popup_message_no_toolbar": {
+    "message": "This window has no toolbar. Right-click the password field and choose Kee's password generator from the menu.",
+    "description": "Shown when Kee could not open its popup automatically to show the password generator and the window the user is in (such as a sign-in popup window) has no browser toolbar with a Kee button."
+  },
+  "matches_open_popup_message_no_toolbar": {
+    "message": "This window has no toolbar. Right-click the field to choose an entry from Kee's menu.",
+    "description": "Shown when Kee could not open its popup automatically to show the matching entries for a page field and the window the user is in (such as a sign-in popup window) has no browser toolbar with a Kee button."
   },
   "generator_insert_failed": {
     "message": "Kee could not insert the password. The field may have been removed or cannot take a value. Click the field and try again.",

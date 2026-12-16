@@ -129,6 +129,7 @@ import { SearcherAll } from "../../common/SearcherAll";
 import useStore from "../../store";
 import { mapState } from "pinia";
 import { KeeLog } from "~/common/Logger";
+import { getTargetTab } from "~/popup/targetTab";
 import { sameSite, siteLabel } from "../../common/sameSite";
 import type { UpdateTarget } from "../../common/SubmittedData";
 import { fetchEntryDetails, saveStateForExistingEntry, updateOfferVisible } from "../updateTarget";
@@ -263,7 +264,7 @@ export default {
     },
     async mounted() {
         try {
-            const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+            const tab = await getTargetTab();
             this.currentTabUrl = tab?.url ?? null;
         } catch (e) {
             KeeLog.warn("Could not read the current tab URL: " + e);

@@ -29,6 +29,7 @@ import useStore from "../../store";
 import { Port } from "../../common/port";
 import { configManager } from "../../common/ConfigManager";
 import { KeeLog } from "../../common/Logger";
+import { createTabNearTarget, getTargetTab } from "../targetTab";
 import { EntrySummary } from "../../common/model/EntrySummary";
 import { Entry } from "../../common/model/Entry";
 import { nextLocalMidnight, pruneSnoozes, readReminderDays } from "../../common/expiry";
@@ -102,7 +103,7 @@ export default {
     },
     async mounted() {
         try {
-            const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+            const tab = await getTargetTab();
             this.tabUrl = tab?.url ?? "";
         } catch (e) {
             KeeLog.warn("Could not read the current tab URL: " + e);
@@ -126,7 +127,7 @@ export default {
                     send: msg => Port.postMessage(msg)
                 });
                 if (isHttpUrl(target)) {
-                    chrome.tabs.create({ url: target });
+                    await createTabNearTarget({ url: target });
                     window.close();
                 }
             } finally {

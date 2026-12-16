@@ -145,6 +145,7 @@ import PasswordGenerator from "../common/components/PasswordGenerator.vue";
 import { Port } from "../common/port";
 import { Action } from "../common/Action";
 import { KeeLog } from "../common/Logger";
+import { createTabNearTarget, getTargetTab } from "./targetTab";
 import { SaveState } from "../common/SaveState";
 import { Entry } from "../common/model/Entry";
 import { supplementEntryState } from "./supplementEntryState";
@@ -338,7 +339,7 @@ export default {
             window.close();
         },
         saveStart: async function () {
-            const currentTab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+            const currentTab = await getTargetTab();
             if (!currentTab) return;
             const entryTemplate = {
                 URLs: [currentTab.url],
@@ -408,8 +409,8 @@ export default {
             this.preferredGroupUuid = preferredGroupUuid;
             this.showSaveWhere = true;
         },
-        showHelp: () => {
-            chrome.tabs.create({ url: "https://www.kee.pm/help" });
+        showHelp: async () => {
+            await createTabNearTarget({ url: "https://www.kee.pm/help" });
             window.close();
         },
         openKeeVault: async function () {
@@ -431,7 +432,7 @@ export default {
                 chrome.tabs.update(vaultTabs[0].id, { active: true });
                 chrome.windows.update(vaultTabs[0].windowId, { focused: true });
             } else {
-                chrome.tabs.create({
+                await createTabNearTarget({
                     url: "https://keevault.pm/",
                     active: true
                 });
@@ -487,12 +488,7 @@ export default {
         },
         prefEntryToggle: async function (payload: any) {
             if (payload?.uuid) {
-                const currentTab = (
-                    await chrome.tabs.query({
-                        active: true,
-                        currentWindow: true
-                    })
-                )[0];
+                const currentTab = await getTargetTab();
                 if (!currentTab) return;
                 const url = new URL(currentTab.url);
                 url.hostname = punycode.toUnicode(url.hostname);

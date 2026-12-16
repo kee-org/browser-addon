@@ -2,10 +2,21 @@ import { Command } from "./Command";
 import { Action } from "../common/Action";
 import { KeeLog } from "../common/Logger";
 import { kee } from "./KF";
+import { isFirefox } from "webext-detect";
+import { createCoalescingRunner } from "./contextMenuScheduler";
+import {
+    buildContextMenu,
+    menuSignature,
+    parseMatchedLoginMenuId,
+    type MenuSnapshot
+} from "./contextMenuItems";
 
 
 export class KFCommands {
-    private contextMenuUpdateLock = false;
+    private builtSignature = "";
+    private menuRunner = createCoalescingRunner(() => this.rebuildContextMenu(), {
+        onError: e => KeeLog.warn("Context menu rebuild failed: " + (e as Error)?.message)
+    });
 
     public init() {
         chrome.commands.onCommand.addListener(command => {
@@ -13,24 +24,26 @@ export class KFCommands {
             switch (command) {
                 case Command.DetectForms:
                     if (store.state.connected && store.state.ActiveKeePassDatabaseIndex >= 0) {
-                        kee.tabStates
-                            .get(kee.foregroundTabId)
-                            .framePorts.forEach(port => {
-                                port.postMessage({
-                                    action: Action.DetectForms
-                                });
-                            }, this);
+                        kee.tabStates.get(kee.foregroundTabId)?.framePorts.forEach(port => {
+                            try {
+                                port.postMessage({ action: Action.DetectForms });
+                            } catch (e) {
+                                KeeLog.debug("Frame port closed before DetectForms could be sent");
+                            }
+                        });
                     }
                     break;
                 case Command.PrimaryAction:
                     if (store.state.ActiveKeePassDatabaseIndex < 0) {
                         kee.loginToPasswordManager();
                     } else {
-                        kee.tabStates
-                            .get(kee.foregroundTabId)
-                            .framePorts.forEach(port => {
+                        kee.tabStates.get(kee.foregroundTabId)?.framePorts.forEach(port => {
+                            try {
                                 port.postMessage({ action: Action.Primary });
-                            }, this);
+                            } catch (e) {
+                                KeeLog.debug("Frame port closed before the primary action could be sent");
+                            }
+                        });
                     }
                     break;
                 case Command.GeneratePassword:
@@ -43,19 +56,21 @@ export class KFCommands {
             }
         });
 
+        this.initMenuShownRefresh();
+
         chrome.contextMenus.onClicked.addListener((info, tab) => {
             const id = info.menuItemId as string;
             const store = kee.store;
             switch (id) {
                 case Command.DetectForms:
                     if (store.state.connected && store.state.ActiveKeePassDatabaseIndex >= 0) {
-                        kee.tabStates
-                            .get(kee.foregroundTabId)
-                            .framePorts.forEach(port => {
-                                port.postMessage({
-                                    action: Action.DetectForms
-                                });
-                            }, this);
+                        kee.tabStates.get(tab?.id ?? kee.foregroundTabId)?.framePorts.forEach(port => {
+                            try {
+                                port.postMessage({ action: Action.DetectForms });
+                            } catch (e) {
+                                KeeLog.debug("Frame port closed before DetectForms could be sent");
+                            }
+                        });
                     }
                     break;
                 case Command.GeneratePassword:
@@ -71,140 +86,87 @@ export class KFCommands {
                     }
                     break;
             }
-            if (id.startsWith("matchedLogin-")) {
-                kee.tabStates
-                    .get(kee.foregroundTabId)
-                    .framePorts.get(info.frameId)
-                    .postMessage({
+            const matched = parseMatchedLoginMenuId(id);
+            if (matched) {
+                const port = kee.tabStates
+                    .get(tab?.id ?? kee.foregroundTabId)
+                    ?.framePorts.get(matched.frameId);
+                try {
+                    port?.postMessage({
                         action: Action.ManualFill,
-                        selectedEntryIndex: id.substr(id.indexOf("-") + 1)
+                        selectedEntryIndex: matched.entryIndex
                     });
+                } catch (e) {
+                    KeeLog.debug("Frame port closed before the chosen entry could be filled");
+                }
             }
         });
     }
 
-    public async setupContextMenuItems() {
-        if (commandManager.contextMenuUpdateLock) {
-            KeeLog.debug(
-                "If you are missing entries from your context menu, we will need" +
-                    " to spend more effort on the setupContextMenuItems implementation (wait" +
-                    " by using semaphores rather than assuming new search results always follow" +
-                    " setup requests with no results)"
-            );
-            return;
+    // Public entry point. Requests are debounced and coalesced (see contextMenuScheduler.ts) so none
+    // is lost when one arrives during a rebuild.
+    public setupContextMenuItems() {
+        this.menuRunner.request();
+    }
+
+    private currentSnapshot(): MenuSnapshot {
+        const tabId = kee.foregroundTabId;
+        const frames: MenuSnapshot["frames"] = [];
+        if (tabId >= 0) {
+            kee.tabStates.get(tabId)?.frames?.forEach((frame, frameId) => {
+                if (frame?.entries?.length > 0) frames.push({ frameId, entries: frame.entries });
+            });
         }
-        const store = kee.store;
+        return {
+            tabId,
+            frames,
+            connected: kee.store.state.connected,
+            databaseActive: kee.store.state.ActiveKeePassDatabaseIndex >= 0
+        };
+    }
 
-        commandManager.contextMenuUpdateLock = true;
-        try {
-            await chrome.contextMenus.removeAll();
-
-            if (
-                kee.foregroundTabId >= 0 &&
-                kee.tabStates.has(kee.foregroundTabId) &&
-                kee.tabStates.get(kee.foregroundTabId).frames
-            ) {
-                kee.tabStates.get(kee.foregroundTabId).frames.forEach(frame => {
-                    for (let j = 0; j < frame.entries.length; j++) {
-                        const entry = frame.entries[j];
-                        try {
-                            chrome.contextMenus.create({
-                                id: "matchedLogin-" + j,
-                                title: entry.title,
-                                documentUrlPatterns: ["http://*/*", "https://*/*"],
-                                contexts: [
-                                    "editable",
-                                    "frame",
-                                    "image",
-                                    "link",
-                                    "page",
-                                    "password",
-                                    "selection"
-                                ] as any
-                            });
-                        } catch (e) {
-                            // try again with Chrome-supported contexts
-                            chrome.contextMenus.create({
-                                id: "matchedLogin-" + j,
-                                title: entry.title,
-                                documentUrlPatterns: ["http://*/*", "https://*/*"],
-                                contexts: [
-                                    "editable",
-                                    "frame",
-                                    "image",
-                                    "link",
-                                    "page",
-                                    "selection"
-                                ]
-                            });
-                        }
+    private async rebuildContextMenu() {
+        const snapshot = this.currentSnapshot();
+        this.builtSignature = menuSignature(snapshot.tabId, snapshot.frames);
+        await buildContextMenu(snapshot, {
+            create: properties => {
+                // Chrome reports problems through lastError rather than by throwing
+                chrome.contextMenus.create(properties, () => {
+                    if (chrome.runtime.lastError) {
+                        KeeLog.warn(
+                            `Context menu item ${properties.id} not created: ${chrome.runtime.lastError.message}`
+                        );
                     }
                 });
+            },
+            removeAll: () => chrome.contextMenus.removeAll(),
+            contexts: isFirefox()
+                ? ["editable", "frame", "image", "link", "page", "password", "selection"]
+                : ["editable", "frame", "image", "link", "page", "selection"],
+            detectFormsId: Command.DetectForms,
+            generatePasswordId: Command.GeneratePassword,
+            detectFormsTitle: $STR("Menu_Button_fillCurrentDocument_label"),
+            generatePasswordTitle: $STR("Menu_Button_copyNewPasswordToClipboard_label")
+        });
+    }
+
+    private initMenuShownRefresh() {
+        // Only Firefox exposes onShown / refresh (chrome.menus is the native namespace there)
+        const menus = (chrome as any).menus ?? chrome.contextMenus;
+        if (!menus?.onShown?.addListener || typeof menus.refresh !== "function") return;
+        menus.onShown.addListener(async (_info, tab) => {
+            try {
+                // The menu is built for the foreground tab; one shown for another tab (rare) is
+                // left alone rather than rebuilt for a tab the user is not looking at
+                if (tab?.id !== undefined && tab.id !== kee.foregroundTabId) return;
+                const snapshot = this.currentSnapshot();
+                if (menuSignature(snapshot.tabId, snapshot.frames) === this.builtSignature) return;
+                await this.menuRunner.runNow();
+                await menus.refresh();
+            } catch (e) {
+                KeeLog.debug("Unable to refresh the context menu while it was shown: " + e?.message);
             }
-
-            chrome.contextMenus.create({
-                type: "separator",
-                id: "separator1",
-                documentUrlPatterns: ["http://*/*", "https://*/*"]
-            });
-
-            if (store.state.connected && store.state.ActiveKeePassDatabaseIndex >= 0) {
-                try {
-                    chrome.contextMenus.create({
-                        id: Command.DetectForms,
-                        title: $STR("Menu_Button_fillCurrentDocument_label"),
-                        documentUrlPatterns: ["http://*/*", "https://*/*"],
-                        contexts: [
-                            "editable",
-                            "frame",
-                            "image",
-                            "link",
-                            "page",
-                            "password",
-                            "selection"
-                        ] as any
-                    });
-                } catch (e) {
-                    // try again with Chrome-supported contexts
-                    chrome.contextMenus.create({
-                        id: Command.DetectForms,
-                        title: $STR("Menu_Button_fillCurrentDocument_label"),
-                        documentUrlPatterns: ["http://*/*", "https://*/*"],
-                        contexts: ["editable", "frame", "image", "link", "page", "selection"]
-                    });
-                }
-            }
-
-            if (store.state.connected) {
-                try {
-                    chrome.contextMenus.create({
-                        id: Command.GeneratePassword,
-                        title: $STR("Menu_Button_copyNewPasswordToClipboard_label"),
-                        documentUrlPatterns: ["http://*/*", "https://*/*"],
-                        contexts: [
-                            "editable",
-                            "frame",
-                            "image",
-                            "link",
-                            "page",
-                            "password",
-                            "selection"
-                        ] as any
-                    });
-                } catch (e) {
-                    // try again with Chrome-supported contexts
-                    chrome.contextMenus.create({
-                        id: Command.GeneratePassword,
-                        title: $STR("Menu_Button_copyNewPasswordToClipboard_label"),
-                        documentUrlPatterns: ["http://*/*", "https://*/*"],
-                        contexts: ["editable", "frame", "image", "link", "page", "selection"]
-                    });
-                }
-            }
-
-        } finally {
-            commandManager.contextMenuUpdateLock = false;
-        }
+        });
     }
 }
 

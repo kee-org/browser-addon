@@ -6,6 +6,7 @@ import { KeeLog } from "../common/Logger";
 import { configManager } from "../common/ConfigManager";
 import { AddonMessage } from "../common/AddonMessage";
 import { Port } from "../common/port";
+import { setTargetTabId } from "./targetTab";
 import { createPinia } from "pinia";
 import { Action } from "../common/Action";
 import { deliverFindMatchesResult } from "./updateTarget";
@@ -30,6 +31,16 @@ async function start() {
         KeeLog.debug("In browser popup script, received message from background script.");
 
         if (m.initialState) {
+            setTargetTabId(m.targetTabId);
+            // The floating popup's one-time launch token (?floating=...) has done its job once the
+            // background has answered, so it does not stay in the page's URL
+            if (location.search) {
+                try {
+                    history.replaceState(null, "", location.pathname);
+                } catch {
+                    // Not essential
+                }
+            }
 
         try {
             vueApp = createApp({
