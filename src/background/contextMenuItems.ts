@@ -17,7 +17,8 @@ export function parseMatchedLoginMenuId(id: string): { frameId: number; entryInd
 
 export interface MenuFrameSnapshot {
     frameId: number;
-    entries: { title: string; uuid?: string }[];
+    // entryIndex is the entry's index in the page's own match list (Entry.entryIndex)
+    entries: { title: string; uuid?: string; entryIndex?: number }[];
 }
 
 export interface MenuSnapshot {
@@ -62,9 +63,17 @@ export async function buildContextMenu(snapshot: MenuSnapshot, deps: MenuBuildDe
     };
 
     for (const frame of snapshot.frames) {
-        frame.entries.forEach((entry, j) => {
+        frame.entries.forEach(entry => {
+            // The page fills by the entry's index in its own match list (Entry.entryIndex), which is
+            // not its position here: the page sorts the list it reports by relevance. The popup
+            // sends the same index.
+            const entryIndex = entry.entryIndex;
+            if (typeof entryIndex !== "number" || !Number.isInteger(entryIndex) || entryIndex < 0) {
+                KeeLog.warn("A matched entry has no index, so it is left out of the context menu");
+                return;
+            }
             safeCreate({
-                id: matchedLoginMenuId(frame.frameId, j),
+                id: matchedLoginMenuId(frame.frameId, entryIndex),
                 title: entry.title,
                 documentUrlPatterns: URL_PATTERNS,
                 contexts: deps.contexts
@@ -91,4 +100,34 @@ export async function buildContextMenu(snapshot: MenuSnapshot, deps: MenuBuildDe
             contexts: deps.contexts
         });
     }
+}
+
+// What the matched entries in the menu were built from: the tab, and the page port of each frame
+// whose entries are listed. The menu can be out of date when it is shown (it is rebuilt a moment
+// after a page reports its matches, and Chrome cannot refresh a menu that is already open), and an
+// item names an index into one page's list, so it must never be applied to another page.
+export interface BuiltMenu {
+    tabId: number;
+    pagePorts: Map<number, object>;
+}
+
+export type MenuFillCheck = { ok: true } | { ok: false; reason: string };
+
+// currentPort is the port the clicked tab holds now for the item's frame.
+export function checkMenuFillTarget(
+    built: BuiltMenu | null,
+    clickedTabId: number | undefined,
+    frameId: number,
+    currentPort: object | undefined
+): MenuFillCheck {
+    if (!built) return { ok: false, reason: "the menu has not been built" };
+    if (clickedTabId === undefined || clickedTabId !== built.tabId) {
+        return { ok: false, reason: "the menu was built for another tab" };
+    }
+    const builtPort = built.pagePorts.get(frameId);
+    if (!builtPort) return { ok: false, reason: "the menu has no entries for that frame" };
+    if (!currentPort || currentPort !== builtPort) {
+        return { ok: false, reason: "the page changed after the menu was built" };
+    }
+    return { ok: true };
 }

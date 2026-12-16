@@ -101,6 +101,15 @@ export function twoMatchVault(): MockDatabase[] {
     return db;
 }
 
+// The two entries of twoMatchVault, but the server rates the second one as the better match, so Kee
+// lists it first. Its position in Kee's sorted list (0) then differs from its position in the
+// list the page fills from (1), which is what a menu item must name.
+export function reorderedTwoMatchVault(): MockDatabase[] {
+    const db = twoMatchVault();
+    db[0].entries[1] = { ...db[0].entries[1], matchAccuracy: 100 };
+    return db;
+}
+
 // A single database with one entry for the login page, with the given automation behaviour.
 // Used by the behaviour matrix, where each case needs exactly one matching entry.
 export function loginVault(behaviour: WireBehaviour, expiryTime?: string): MockDatabase[] {

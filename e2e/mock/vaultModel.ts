@@ -92,6 +92,9 @@ export interface MockEntry {
     iconIndex?: string;
     iconBase64?: string;
     authenticationMethods?: string[];
+    // How well the server says the entry matches the requested URL. Kee sorts matches by a
+    // relevance score that starts from this. Defaults to 50.
+    matchAccuracy?: number;
     fields: MockField[];
     dbFileName: string;
 }
@@ -295,7 +298,7 @@ export function v1Entry(entry: MockEntry, db: MockDatabase) {
         ...flags,
         priority: 0,
         uRLs: entry.urls,
-        matchAccuracy: 50,
+        matchAccuracy: entry.matchAccuracy ?? 50,
         hTTPRealm: "",
         uniqueID: entry.uniqueID,
         title: entry.title,
@@ -407,7 +410,7 @@ export function v2Entry(entry: MockEntry, db: MockDatabase) {
         parent: { title: db.name, uniqueID: rootGroupId(db), icon: { index: "49" }, path: db.name },
         icon: iconToWire(entry),
         db: v2Database(db),
-        matchAccuracy: 50,
+        matchAccuracy: entry.matchAccuracy ?? 50,
         authenticationMethods: entry.authenticationMethods ?? ["password"]
     };
     if (entry.expiryTime) dto.expiryTime = entry.expiryTime;

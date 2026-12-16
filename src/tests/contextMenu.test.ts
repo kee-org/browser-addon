@@ -4,7 +4,8 @@ import {
     buildContextMenu,
     matchedLoginMenuId,
     menuSignature,
-    parseMatchedLoginMenuId
+    parseMatchedLoginMenuId,
+    checkMenuFillTarget
 } from "../background/contextMenuItems";
 
 function manualTimers() {
@@ -106,8 +107,8 @@ describe("buildContextMenu", () => {
                 connected: true,
                 databaseActive: true,
                 frames: [
-                    { frameId: 0, entries: [{ title: "a" }, { title: "b" }] },
-                    { frameId: 5, entries: [{ title: "c" }] }
+                    { frameId: 0, entries: [{ title: "a", entryIndex: 0 }, { title: "b", entryIndex: 1 }] },
+                    { frameId: 5, entries: [{ title: "c", entryIndex: 0 }] }
                 ]
             },
             d
@@ -124,13 +125,43 @@ describe("buildContextMenu", () => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
+    it("names each item by the entry's index in the page's list, not its position in the sorted list", async () => {
+        const d = deps();
+        await buildContextMenu(
+            {
+                tabId: 1,
+                connected: true,
+                databaseActive: true,
+                frames: [
+                    {
+                        frameId: 0,
+                        entries: [
+                            { title: "best match", entryIndex: 2 },
+                            { title: "second", entryIndex: 0 },
+                            { title: "no index" },
+                            { title: "third", entryIndex: 1 }
+                        ]
+                    }
+                ]
+            },
+            d
+        );
+        const items = d.create.mock.calls.map(c => c[0]).filter(p => p.id.startsWith("matchedLogin-"));
+        // Shown in the sorted order, each naming its own entry; one without an index is left out
+        expect(items.map(p => [p.title, p.id])).toEqual([
+            ["best match", "matchedLogin-0-2"],
+            ["second", "matchedLogin-0-0"],
+            ["third", "matchedLogin-0-1"]
+        ]);
+    });
+
     it("carries on when one item cannot be created", async () => {
         const d = deps();
         d.create.mockImplementationOnce(() => {
             throw new Error("duplicate id");
         });
         await buildContextMenu(
-            { tabId: 1, connected: true, databaseActive: false, frames: [{ frameId: 0, entries: [{ title: "a" }] }] },
+            { tabId: 1, connected: true, databaseActive: false, frames: [{ frameId: 0, entries: [{ title: "a", entryIndex: 0 }] }] },
             d
         );
         const ids = d.create.mock.calls.map(c => c[0].id);
@@ -145,5 +176,22 @@ describe("menuSignature", () => {
         expect(menuSignature(2, f)).not.toBe(menuSignature(1, f));
         expect(menuSignature(1, [{ frameId: 0, entries: [{ title: "a", uuid: "u2" }] }])).not.toBe(menuSignature(1, f));
         expect(menuSignature(1, [])).toBe(menuSignature(1, [{ frameId: 0, entries: [] }]));
+    });
+});
+
+describe("checkMenuFillTarget", () => {
+    const page = { name: "page port" };
+    const built = { tabId: 4, pagePorts: new Map<number, object>([[0, page]]) };
+
+    it("allows a click on the tab and page the menu was built for", () => {
+        expect(checkMenuFillTarget(built, 4, 0, page)).toEqual({ ok: true });
+    });
+    it("refuses a menu built for another tab, a frame it has no entries for, or a page that has changed", () => {
+        expect(checkMenuFillTarget(built, 5, 0, page).ok).toBe(false);
+        expect(checkMenuFillTarget(built, undefined, 0, page).ok).toBe(false);
+        expect(checkMenuFillTarget(built, 4, 3, page).ok).toBe(false);
+        expect(checkMenuFillTarget(built, 4, 0, { name: "new page port" }).ok).toBe(false);
+        expect(checkMenuFillTarget(built, 4, 0, undefined).ok).toBe(false);
+        expect(checkMenuFillTarget(null, 4, 0, page).ok).toBe(false);
     });
 });

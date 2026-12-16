@@ -5,7 +5,9 @@ import { kee } from "./KF";
 import { isFirefox } from "webext-detect";
 import { createCoalescingRunner } from "./contextMenuScheduler";
 import {
+    type BuiltMenu,
     buildContextMenu,
+    checkMenuFillTarget,
     menuSignature,
     parseMatchedLoginMenuId,
     type MenuSnapshot
@@ -14,6 +16,7 @@ import {
 
 export class KFCommands {
     private builtSignature = "";
+    private builtMenu: BuiltMenu | null = null;
     private menuRunner = createCoalescingRunner(() => this.rebuildContextMenu(), {
         onError: e => KeeLog.warn("Context menu rebuild failed: " + (e as Error)?.message)
     });
@@ -88,11 +91,14 @@ export class KFCommands {
             }
             const matched = parseMatchedLoginMenuId(id);
             if (matched) {
-                const port = kee.tabStates
-                    .get(tab?.id ?? kee.foregroundTabId)
-                    ?.framePorts.get(matched.frameId);
+                const port = tab?.id === undefined ? undefined : kee.tabStates.get(tab.id)?.framePorts.get(matched.frameId);
+                const check = checkMenuFillTarget(this.builtMenu, tab?.id, matched.frameId, port);
+                if (check.ok === false) {
+                    KeeLog.info("Not filling from the context menu: " + check.reason);
+                    return;
+                }
                 try {
-                    port?.postMessage({
+                    port.postMessage({
                         action: Action.ManualFill,
                         selectedEntryIndex: matched.entryIndex
                     });
@@ -128,6 +134,12 @@ export class KFCommands {
     private async rebuildContextMenu() {
         const snapshot = this.currentSnapshot();
         this.builtSignature = menuSignature(snapshot.tabId, snapshot.frames);
+        const pagePorts = new Map<number, object>();
+        for (const frame of snapshot.frames) {
+            const port = kee.tabStates.get(snapshot.tabId)?.framePorts.get(frame.frameId);
+            if (port) pagePorts.set(frame.frameId, port);
+        }
+        this.builtMenu = { tabId: snapshot.tabId, pagePorts };
         await buildContextMenu(snapshot, {
             create: properties => {
                 // Chrome reports problems through lastError rather than by throwing

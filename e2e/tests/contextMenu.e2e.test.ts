@@ -4,7 +4,7 @@ import { browserAvailable } from "../harness/browserAvailable";
 import { E2ESession } from "../harness/session";
 import { quietWindow, waitFor } from "../harness/waitFor";
 import { BASE_FEATURES, FEATURE_DTO_V2, FEATURE_DTO_V2_R2 } from "../mock/keeVaultMock";
-import { TWO_MATCH_FIRST_TITLE, TWO_MATCH_SECOND_TITLE, twoMatchVault } from "../mock/fixtures";
+import { TWO_MATCH_FIRST_TITLE, TWO_MATCH_SECOND_TITLE, reorderedTwoMatchVault, twoMatchVault } from "../mock/fixtures";
 import { LOGIN_PORT } from "../mock/loginSite";
 
 const V2 = [...BASE_FEATURES, FEATURE_DTO_V2, FEATURE_DTO_V2_R2];
@@ -105,6 +105,51 @@ describe.skipIf(!browserAvailable())("the context menu lists the entries that ma
             description: `the credentials of "${second.title}"`
         });
         expect(await fieldValues(login)).toEqual(expected);
+    });
+
+    it("fills the entry each item names when Kee's sorted order differs from the page's own order", async () => {
+        await session.connectVault({ features: V2, databases: reorderedTwoMatchVault() });
+        // Each item is chosen on a fresh page, so the first choice cannot affect the second
+        for (const pick of [0, 1]) {
+            const login = await session.openLoginPage("/login");
+            // This page's own matches must have arrived: the menu can still list the last page's
+            await waitFor(
+                () => login.$eval("#password", el => (el as HTMLElement).style.backgroundImage.includes("url(")),
+                { description: "Kee's icon in the field (the page's matches have arrived)" }
+            );
+            const items = await waitForMatchedItems(2, "both matched entries in the context menu");
+            // The better match is listed first, but it is the page's second entry
+            expect(items.map(i => i.title)).toEqual([TWO_MATCH_SECOND_TITLE, TWO_MATCH_FIRST_TITLE]);
+            expect(items.map(i => i.id)).toEqual(["matchedLogin-0-1", "matchedLogin-0-0"]);
+
+            const item = items[pick];
+            await session.clickContextMenuItem({ menuItemId: item.id, frameId: 0 }, await session.tabIdOf(login));
+            const expected = CREDENTIALS[item.title];
+            await waitFor(async () => (await fieldValues(login)).password === expected.password, {
+                description: `the "${item.title}" credentials to be filled`
+            });
+            expect(await fieldValues(login)).toEqual(expected);
+            await login.close();
+        }
+    });
+
+    it("fills nothing when an item is chosen on a tab the menu was not built for", async () => {
+        await session.connectVault({ features: V2, databases: twoMatchVault() });
+        const earlier = await session.openLoginPage("/login");
+        await waitForMatchedItems(2, "both matched entries in the context menu");
+        // The menu now follows the newer tab, whose page has the same matches
+        const later = await session.openLoginPage("/login");
+        await waitFor(
+            () => later.$eval("#password", el => (el as HTMLElement).style.backgroundImage.includes("url(")),
+            { description: "Kee's icon in the newer page's field" }
+        );
+        await quietWindow(300);
+
+        // As if the menu were shown on the earlier tab before it was rebuilt for it
+        await session.clickContextMenuItem({ menuItemId: "matchedLogin-0-0", frameId: 0 }, await session.tabIdOf(earlier));
+        await quietWindow(1500);
+        expect(await fieldValues(earlier)).toEqual({ username: "", password: "" });
+        expect(await fieldValues(later)).toEqual({ username: "", password: "" });
     });
 
     it("puts the frame in the item ids for a form in an iframe, and fills that frame when the click reports the top frame", async () => {
