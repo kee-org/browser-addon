@@ -93,6 +93,7 @@
     "build:vault": "vite build --config vite.config.vault.ts",
     "build:passkeysMain": "vite build --config vite.config.passkeysMain.ts",
     "build:passkeysBridge": "vite build --config vite.config.passkeysBridge.ts",
+    "build-for-amo": "npm run build:prod && npm run pack:prod",
     "check:passkeys": "esno scripts/checkPasskeyMainBundle.ts",
     "pack:prod": "cross-env NODE_ENV=production run-p pack:prod:xpi",
     "pack:beta": "cross-env NODE_ENV=production run-p pack:beta:xpi",
