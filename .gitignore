@@ -28,3 +28,4 @@ src/components.d.ts
 src/node_modules/.vitest/results.json
 tx
 .testing-web-ext-*
+marketing-out/

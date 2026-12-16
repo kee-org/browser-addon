@@ -69,6 +69,7 @@
     "test": "vitest",
     "test:unit": "vitest run",
     "test:e2e": "vitest run -c vitest.e2e.config.ts",
+    "marketing:capture": "bash e2e/marketing/run.sh",
     "test:e2e:build": "cross-env VITE_KEE_E2E=1 npm run build-chrome:beta && npm run test:e2e",
     "dev": "npm run clean && mkdir extension && cross-env NODE_ENV=development run-p dev:*",
     "dev-chrome": "npm run clean && mkdir extension && cross-env NODE_ENV=development BROWSER_TARGET=chrome run-p dev:*",

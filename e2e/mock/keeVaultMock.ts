@@ -90,6 +90,8 @@ interface RpcFailure {
 export class KeeVaultMock {
     features: string[] = [...BASE_FEATURES];
     databases: MockDatabase[] = defaultVault();
+    // When set, the generator answers with this password (the marketing captures use a realistic one).
+    fixedPassword: string | null = null;
     calls: RecordedCall[] = [];
     private generatedCount = 0;
     unexpected: UnexpectedCall[] = [];
@@ -236,6 +238,7 @@ export class KeeVaultMock {
                 if (p.length !== 1 || typeof p[0] !== "string") {
                     return this.reject(method, "GeneratePasswordWithoutBackup takes a profile name");
                 }
+                if (this.fixedPassword !== null) return { result: this.fixedPassword };
                 this.generatedCount += 1;
                 return { result: `Mock-${String(p[0])}-${this.generatedCount}` };
             case "GeneratePasswordFromProfile":
@@ -380,7 +383,7 @@ export class KeeVaultMock {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Kee Vault (mock)</title>
+<title>Kee Vault</title>
 </head>
 <body>
 <div id="keeVaultMagic_existsHere"></div>
