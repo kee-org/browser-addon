@@ -17,6 +17,23 @@ import type { TlsMaterial } from "../mock/tls";
 export interface StartOptions {
     // Browser UI language, for example "de". Defaults to en-US.
     lang?: string;
+    // Shows the browser window (default: E2E_HEADED=1). Used by the marketing capture.
+    headed?: boolean;
+    // Extra command-line switches for the browser (after the harness's own).
+    extraArgs?: string[];
+    // Default switches Puppeteer adds that should not be passed (for example --enable-automation).
+    ignoreDefaultArgs?: string[];
+    // Extra host-resolver rules (MAP ...), after the mock hosts.
+    hostRules?: string[];
+    // Environment for the browser process (default: this process's environment).
+    env?: NodeJS.ProcessEnv;
+    // Scratch directory for the browser profile (default: a fresh one under the staging folder).
+    profileDir?: string;
+    // Without --ignore-certificate-errors (the marketing capture trusts its site by SPKI instead, so no
+    // "unsupported flag" bar is shown). Default: true.
+    ignoreCertErrors?: boolean;
+    // Puts the mock Kee Vault page in its own window, minimized, so that it is not in the captured tabs.
+    vaultInOwnWindow?: boolean;
 }
 
 export interface VaultSetup {
@@ -72,6 +89,7 @@ export class E2ESession {
 
     private browser: Browser | null = null;
     private lang = "en-US";
+    private startOptions: StartOptions = {};
     private vaultPage: Page | null = null;
     private profileDir = "";
 
@@ -85,6 +103,7 @@ export class E2ESession {
         if (!chrome) throw new Error("No Chrome or Chromium found. Set CHROME_PATH.");
         const session = new E2ESession(loadTls());
         session.lang = options.lang ?? "en-US";
+        session.startOptions = options;
         try {
             await session.mock.start();
             await session.login.start();
@@ -97,8 +116,9 @@ export class E2ESession {
     }
 
     private async launch(executablePath: string): Promise<void> {
-        const headed = process.env.E2E_HEADED === "1";
-        this.profileDir = join(PROFILES_DIR, `profile-${Date.now()}-${process.pid}`);
+        const options = this.startOptions;
+        const headed = options.headed ?? process.env.E2E_HEADED === "1";
+        this.profileDir = options.profileDir ?? join(PROFILES_DIR, `profile-${Date.now()}-${process.pid}`);
         mkdirSync(this.profileDir, { recursive: true });
 
         this.browser = await puppeteer.launch({
@@ -109,19 +129,26 @@ export class E2ESession {
             enableExtensions: true,
             userDataDir: this.profileDir,
             dumpio: process.env.E2E_DEBUG_BROWSER === "1",
+            ...(options.ignoreDefaultArgs ? { ignoreDefaultArgs: options.ignoreDefaultArgs } : {}),
+            ...(options.env ? { env: options.env } : {}),
             args: [
                 // Needed when the sandbox is unavailable (containers, CI). Test-only browser.
                 "--no-sandbox",
                 "--no-first-run",
                 "--no-default-browser-check",
                 `--lang=${this.lang}`,
-                `--host-resolver-rules=MAP ${VAULT_HOST} 127.0.0.1, MAP ${LOGIN_HOST} 127.0.0.1`,
-                "--ignore-certificate-errors",
+                `--host-resolver-rules=${[
+                    `MAP ${VAULT_HOST} 127.0.0.1`,
+                    `MAP ${LOGIN_HOST} 127.0.0.1`,
+                    ...(options.hostRules ?? [])
+                ].join(", ")}`,
+                ...(options.ignoreCertErrors === false ? [] : ["--ignore-certificate-errors"]),
                 // Background tabs must keep running timers. The extension's polling and the
                 // mock's ping depend on them.
                 "--disable-background-timer-throttling",
                 "--disable-renderer-backgrounding",
-                "--disable-backgrounding-occluded-windows"
+                "--disable-backgrounding-occluded-windows",
+                ...(options.extraArgs ?? [])
             ]
         });
 
@@ -170,10 +197,12 @@ export class E2ESession {
     // needs for signal-driven refreshes in headless Chromium.
     async openVaultPage(): Promise<Page> {
         if (!this.vaultPage || this.vaultPage.isClosed()) {
-            this.vaultPage = await this.browser.newPage();
+            this.vaultPage = this.startOptions.vaultInOwnWindow
+                ? await this.newMinimizedWindowPage()
+                : await this.browser.newPage();
         }
         await this.vaultPage.goto(`${VAULT_ORIGIN}/`, { waitUntil: "load" });
-        await this.vaultPage.bringToFront();
+        if (!this.startOptions.vaultInOwnWindow) await this.vaultPage.bringToFront();
         return this.vaultPage;
     }
 
@@ -206,8 +235,33 @@ export class E2ESession {
         } finally {
             await popup.close();
         }
-        await page.bringToFront();
+        if (!this.startOptions.vaultInOwnWindow) await page.bringToFront();
         return page;
+    }
+
+    // A page in a new, minimized browser window (not shown on screen, not a tab of the captured window).
+    private async newMinimizedWindowPage(): Promise<Page> {
+        const cdp = await this.browser.target().createCDPSession();
+        const { targetId } = (await cdp.send("Target.createTarget", {
+            url: "about:blank",
+            newWindow: true,
+            background: true
+        })) as { targetId: string };
+        const target = await this.browser.waitForTarget(
+            t => (t as unknown as { _targetId: string })._targetId === targetId,
+            { timeout: 15000 }
+        );
+        const page = await target.page();
+        if (!page) throw new Error("The vault window did not give a page");
+        const { windowId } = (await cdp.send("Browser.getWindowForTarget", { targetId })) as { windowId: number };
+        await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+        await cdp.detach().catch(() => undefined);
+        return page;
+    }
+
+    // The mock Kee Vault page (null before connectVault).
+    get vault(): Page | null {
+        return this.vaultPage && !this.vaultPage.isClosed() ? this.vaultPage : null;
     }
 
     async openLoginPage(path = "/login"): Promise<Page> {
@@ -281,7 +335,7 @@ export class E2ESession {
 
     // Evaluates an expression in the extension's service worker, as if the user had just done
     // something (a user gesture), and returns its JSON value. See e2e/harness/menuHooks.ts.
-    async serviceWorkerEval<T = unknown>(expression: string): Promise<T> {
+    async serviceWorkerEval<T = unknown>(expression: string, userGesture = true): Promise<T> {
         const target = await waitFor(() => this.serviceWorkerTarget(), { description: "the service worker" });
         const cdp = await target.createCDPSession();
         try {
@@ -289,7 +343,7 @@ export class E2ESession {
                 expression,
                 awaitPromise: true,
                 returnByValue: true,
-                userGesture: true
+                userGesture
             });
             if (reply.exceptionDetails) {
                 throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
@@ -327,6 +381,31 @@ export class E2ESession {
         );
     }
 
+    // The browser window the page is in, as Chromium reports it (bounds in device-independent pixels).
+    async windowBoundsOf(page: Page): Promise<{ left: number; top: number; width: number; height: number }> {
+        const cdp = await page.createCDPSession();
+        try {
+            const { windowId } = (await cdp.send("Browser.getWindowForTarget")) as { windowId: number };
+            const { bounds } = (await cdp.send("Browser.getWindowBounds", { windowId })) as {
+                bounds: { left: number; top: number; width: number; height: number };
+            };
+            return bounds;
+        } finally {
+            await cdp.detach().catch(() => undefined);
+        }
+    }
+
+    // Moves and resizes the browser window of a page (bounds in device-independent pixels).
+    async setWindowBounds(page: Page, bounds: { left: number; top: number; width: number; height: number }): Promise<void> {
+        const cdp = await page.createCDPSession();
+        try {
+            const { windowId } = (await cdp.send("Browser.getWindowForTarget")) as { windowId: number };
+            await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal", ...bounds } });
+        } finally {
+            await cdp.detach().catch(() => undefined);
+        }
+    }
+
     // Runs an expression in the popup that chrome.action.openPopup() opened (its target is not
     // exposed as a Puppeteer Page), after waiting for it to exist.
     async evalInActionPopup<T = unknown>(expression: string): Promise<T> {
@@ -344,6 +423,16 @@ export class E2ESession {
         } finally {
             await cdp.detach().catch(() => undefined);
         }
+    }
+
+    // Every open tab of the browser.
+    pages(): Promise<Page[]> {
+        return this.browser ? this.browser.pages() : Promise.resolve([]);
+    }
+
+    // Every open browser target (pages, workers, popups).
+    targets(): Target[] {
+        return this.browser?.targets() ?? [];
     }
 
     // The URLs of every open browser target (pages, workers, popups).

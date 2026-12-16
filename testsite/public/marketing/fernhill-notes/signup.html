@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fernhill Notes</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #1f2a24;
+    background: linear-gradient(160deg, #eef8f2 0%, #f8fbf9 55%, #ffffff 100%);
+    display: flex;
+    flex-direction: column;
+  }
+  header { display: flex; align-items: center; gap: 10px; padding: 22px 36px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; letter-spacing: -0.01em; }
+  .brand svg { width: 30px; height: 30px; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card {
+    width: 100%;
+    max-width: 440px;
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 40px 36px 32px;
+    box-shadow: 0 1px 2px rgba(20, 60, 40, 0.06), 0 12px 32px rgba(20, 60, 40, 0.10);
+  }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .sub { margin: 0 0 26px; color: #5a6a60; font-size: 15px; }
+  label { display: block; font-size: 13px; font-weight: 600; color: #34443a; margin: 0 0 6px; }
+  .field { margin-bottom: 16px; }
+  input {
+    width: 100%;
+    height: 46px;
+    padding: 0 14px;
+    font: inherit;
+    font-size: 15px;
+    color: #1f2a24;
+    background: #fbfdfb;
+    border: 1px solid #c6d6cb;
+    border-radius: 10px;
+    outline: none;
+  }
+  input:focus { border-color: #15803d; box-shadow: 0 0 0 4px rgba(21, 128, 61, 0.15); background: #fff; }
+  .hint { font-size: 12px; color: #6b7b71; margin: 6px 0 0; }
+  button {
+    width: 100%;
+    height: 48px;
+    margin-top: 8px;
+    border: 0;
+    border-radius: 10px;
+    background: #15803d;
+    color: #ffffff;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: #116a33; }
+  .terms { font-size: 12.5px; color: #6b7b71; margin: 16px 0 0; line-height: 1.5; }
+  .divider { height: 1px; background: #e3ebe5; margin: 24px 0 18px; }
+  .footer-note { text-align: center; font-size: 14px; color: #5a6a60; margin: 0; }
+  .footer-note a { color: #15803d; font-weight: 600; text-decoration: none; }
+  footer { padding: 18px 36px 26px; font-size: 13px; color: #7d8c83; display: flex; gap: 18px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="4" y="3" width="24" height="26" rx="5" fill="#15803d"/>
+      <path d="M10 11h12M10 16h12M10 21h7" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>
+    Fernhill Notes
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h1>Create your account</h1>
+    <p class="sub">Keep your notes in one calm place, on every device.</p>
+    <form id="signup-form" action="/marketing/fernhill-notes/welcome.html" method="post">
+      <div class="field">
+        <label for="name">Full name</label>
+        <input id="name" name="name" type="text" autocomplete="name" placeholder="Sam Harper">
+      </div>
+      <div class="field">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com">
+      </div>
+      <div class="field">
+        <label for="new-password">New password</label>
+        <input id="new-password" name="password" type="password" autocomplete="new-password" placeholder="At least 12 characters">
+        <p class="hint">Use at least 12 characters.</p>
+      </div>
+      <div class="field">
+        <label for="confirm-password">Confirm password</label>
+        <input id="confirm-password" name="confirm" type="password" autocomplete="new-password" placeholder="Type it again">
+      </div>
+      <button type="submit">Create account</button>
+      <p class="terms">By creating an account you agree to the Terms and the Privacy Notice.</p>
+    </form>
+    <div class="divider"></div>
+    <p class="footer-note">Already have an account? <a href="#">Sign in</a></p>
+  </section>
+</main>
+<footer>
+  <span>Fernhill Notes</span><span>Privacy</span><span>Terms</span><span>Help</span>
+</footer>
+</body>
+</html>

@@ -52,7 +52,7 @@ Reproducible builds rely upon npm version 7 or higher.
 
 Our builds are created by GitHub Actions using the following configuration:
 
-* Ubuntu 22.04
+* Ubuntu 26.04
 * Node 24
 * npm 11
 
@@ -70,6 +70,7 @@ Our builds are created by GitHub Actions using the following configuration:
 * `/_locales` Localisation data (language translations).
 * `.tx` Used by Transifex localisation scripts to help manage multiple language translation.
 * `dist` Output folder for build packages (e.g. an XPI file for installation in Firefox). Created automatically by development scripts or manually if you're only building for packaging/release.
+* `e2e` End to end testing
 * `extension` Output folder for compiled files when developing or building for packaging/release.
 * `lib` Files that are directly included in the resulting extension, undergoing no further adjustment or compilation.
 * `testsite` A dependency-free local website (`node testsite/server.mjs`, http://127.0.0.1:8080/) with the login, registration, two-step, shadow DOM, non-English and other pages Kee has to handle. See `testsite/README.md`.

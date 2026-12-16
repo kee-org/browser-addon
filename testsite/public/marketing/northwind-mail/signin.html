@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Northwind Mail</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: #1c2433;
+    background: linear-gradient(160deg, #eef3ff 0%, #f7f9fc 55%, #ffffff 100%);
+    display: flex;
+    flex-direction: column;
+  }
+  header { display: flex; align-items: center; gap: 10px; padding: 22px 36px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; letter-spacing: -0.01em; }
+  .brand svg { width: 30px; height: 30px; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card {
+    width: 100%;
+    max-width: 400px;
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 40px 36px 32px;
+    box-shadow: 0 1px 2px rgba(20, 35, 70, 0.06), 0 12px 32px rgba(20, 35, 70, 0.10);
+  }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .sub { margin: 0 0 28px; color: #5b6577; font-size: 15px; }
+  label { display: block; font-size: 13px; font-weight: 600; color: #3a4456; margin: 0 0 6px; }
+  .field { margin-bottom: 18px; }
+  input {
+    width: 100%;
+    height: 46px;
+    padding: 0 14px;
+    font: inherit;
+    font-size: 15px;
+    color: #1c2433;
+    background: #fbfcfe;
+    border: 1px solid #cdd5e3;
+    border-radius: 10px;
+    outline: none;
+  }
+  input:focus { border-color: #2563eb; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15); background: #fff; }
+  button {
+    width: 100%;
+    height: 48px;
+    margin-top: 6px;
+    border: 0;
+    border-radius: 10px;
+    background: #2563eb;
+    color: #ffffff;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: #1d4fd0; }
+  .row { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin: 4px 0 0; }
+  .row a { color: #2563eb; text-decoration: none; font-weight: 600; }
+  .divider { height: 1px; background: #e4e9f2; margin: 26px 0 20px; }
+  .footer-note { text-align: center; font-size: 14px; color: #5b6577; margin: 0; }
+  .footer-note a { color: #2563eb; font-weight: 600; text-decoration: none; }
+  footer { padding: 18px 36px 26px; font-size: 13px; color: #7a8497; display: flex; gap: 18px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="2" y="6" width="28" height="20" rx="5" fill="#2563eb"/>
+      <path d="M7 11l9 7 9-7" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    Northwind Mail
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h1>Sign in</h1>
+    <p class="sub">Use your Northwind Mail account to continue.</p>
+    <form id="signin-form" action="/marketing/northwind-mail/inbox.html" method="post">
+      <div class="field">
+        <label for="username">Email address</label>
+        <input id="username" name="username" type="text" autocomplete="username" placeholder="you@northwind-mail.example">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Password">
+      </div>
+      <div class="row"><span></span><a href="#">Forgot password?</a></div>
+      <button type="submit">Sign in</button>
+    </form>
+    <div class="divider"></div>
+    <p class="footer-note">New to Northwind Mail? <a href="#">Create an account</a></p>
+  </section>
+</main>
+<footer>
+  <span>Northwind Mail</span><span>Privacy</span><span>Terms</span><span>Help</span>
+</footer>
+</body>
+</html>
