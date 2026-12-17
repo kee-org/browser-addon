@@ -184,8 +184,10 @@ function setOutputs(outputs: Record<string, string>) {
 }
 
 function credentials() {
-    const apiKey = process.env.AMO_API_KEY;
-    const apiSecret = process.env.AMO_API_SECRET;
+    // Trimmed because a newline or space pasted into the GitHub secret along with the value
+    // would make every token AMO receives invalid (HTTP 401).
+    const apiKey = process.env.AMO_API_KEY?.trim();
+    const apiSecret = process.env.AMO_API_SECRET?.trim();
     if (!apiKey || !apiSecret) throw new Error("AMO_API_KEY and AMO_API_SECRET must be set");
     return { apiKey, apiSecret, baseUrl: process.env.AMO_BASE_URL || DEFAULT_AMO_BASE_URL };
 }
@@ -214,7 +216,12 @@ async function amoGet(url: string, apiKey: string, apiSecret: string, accept = "
 async function fetchStatus(guid: string, version: string): Promise<VersionStatus> {
     const { apiKey, apiSecret, baseUrl } = credentials();
     const response = await amoGet(versionUrl(baseUrl, guid, version), apiKey, apiSecret);
-    if (response.status === 401 || response.status === 403) throw new Error(`AMO rejected the credentials (HTTP ${response.status})`);
+    if (response.status === 401 || response.status === 403) {
+        // AMO's error body says why (for example "Unable to decode JWT" or "Signature has expired")
+        // and contains nothing secret.
+        const detail = (await response.text().catch(() => "")).slice(0, 500);
+        throw new Error(`AMO rejected the credentials (HTTP ${response.status}): ${detail || "no details given"}`);
+    }
     const body = response.status === 404 ? undefined : await response.json();
     return classifyVersion(response.status, body);
 }
