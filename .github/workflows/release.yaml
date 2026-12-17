@@ -2,9 +2,12 @@ name: Release CI
 on:
   push:
     branches: [ release/* ]
+  # Used by update-translations.yaml, because its pushes don't trigger the event above
+  workflow_dispatch:
 
 jobs:
   build:
+    if: ${{ startsWith(github.ref, 'refs/heads/release/') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the tag and create the GitHub release
