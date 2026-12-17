@@ -10,9 +10,10 @@
 #
 # Required environment (supplied by the calling workflow):
 #   CHROME_PUBLISHER_ID    Developer Dashboard > Account > Publisher ID
-#   CHROME_CLIENT_ID       OAuth client (Web application type)
-#   CHROME_CLIENT_SECRET
-#   CHROME_REFRESH_TOKEN   Refresh token for the scope https://www.googleapis.com/auth/chromewebstore
+#   CHROME_ACCESS_TOKEN    OAuth 2.0 access token with the scope
+#                          https://www.googleapis.com/auth/chromewebstore. The workflows mint it
+#                          with google-github-actions/auth (keyless Workload Identity Federation,
+#                          impersonating the Chrome Web Store service account).
 #
 # v2 has no "trusted testers" publish target. Who can install an item is the visibility setting
 # of the item itself in the Developer Dashboard and the API always publishes with that setting.
@@ -22,7 +23,7 @@ EXTENSION_ID="${1:?extension id missing}"
 ZIP_FILE="${2:?zip file missing}"
 PUBLISH_TYPE="${3:-DEFAULT_PUBLISH}"
 
-for v in CHROME_PUBLISHER_ID CHROME_CLIENT_ID CHROME_CLIENT_SECRET CHROME_REFRESH_TOKEN; do
+for v in CHROME_PUBLISHER_ID CHROME_ACCESS_TOKEN; do
     if [ -z "${!v:-}" ]; then
         echo "::error::Environment variable $v is not set"
         exit 1
@@ -45,7 +46,7 @@ API="https://chromewebstore.googleapis.com"
 api() {
     local out status
     out="$(mktemp)"
-    status="$(curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer ${ACCESS_TOKEN}" "$@")"
+    status="$(curl -sS -o "$out" -w '%{http_code}' -H "Authorization: Bearer ${CHROME_ACCESS_TOKEN}" "$@")"
     if [ "${status:0:1}" != "2" ]; then
         echo "::error::Chrome Web Store API returned HTTP $status" >&2
         cat "$out" >&2
@@ -56,13 +57,7 @@ api() {
     rm -f "$out"
 }
 
-echo "Requesting access token"
-ACCESS_TOKEN="$(curl -sS --fail-with-body https://oauth2.googleapis.com/token \
-    --data-urlencode "client_id=${CHROME_CLIENT_ID}" \
-    --data-urlencode "client_secret=${CHROME_CLIENT_SECRET}" \
-    --data-urlencode "refresh_token=${CHROME_REFRESH_TOKEN}" \
-    --data-urlencode "grant_type=refresh_token" | jq -er .access_token)"
-echo "::add-mask::${ACCESS_TOKEN}"
+echo "::add-mask::${CHROME_ACCESS_TOKEN}"
 
 echo "Uploading $ZIP_FILE to ${EXTENSION_ID}"
 UPLOAD_RESPONSE="$(api -X POST -T "$ZIP_FILE" "${API}/upload/v2/${ITEM}:upload")"
