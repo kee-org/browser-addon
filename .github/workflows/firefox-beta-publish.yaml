@@ -1,0 +1,267 @@
+name: Firefox beta publish
+
+# Collects the Mozilla-signed Firefox beta XPI of a release, attaches it to the GitHub release
+# and adds it to the self-hosted update manifest so that existing beta users are updated.
+#
+# Release CI (release.yaml) submits each beta build to Mozilla (AMO, unlisted channel) and then calls
+# this workflow once, waiting up to 30 minutes. Mozilla's review often takes hours or days, so this
+# workflow also runs every 2 hours on a schedule and finishes the job for the latest release when
+# Mozilla are done. Every step is safe to repeat: if the release already has the signed XPI and the
+# update manifest already lists the version, nothing is changed. The scheduled check of whether
+# there is anything to do uses only GitHub (the release assets and the public update.json), so
+# Mozilla's API is only called while the latest release is waiting for its signed file, and for at
+# most 14 days after the release was published.
+#
+# Setup required (Settings > Environments, and the kee-org organisation):
+#   - Environment "firefox-beta" containing
+#       secret AMO_API_KEY                   JWT issuer and secret from
+#       secret AMO_API_SECRET                https://addons.mozilla.org/developers/addon/api/key/
+#       secret BETA_UPDATES_APP_PRIVATE_KEY  private key of the GitHub App below
+#       variable BETA_UPDATES_APP_ID         Client ID of the GitHub App below
+#   - A GitHub App installed on kee-org/browser-addon-updates with Repository permission
+#     Contents: read and write. It pushes the "Automatic release of beta version x.y.z" commits to
+#     master, so it must be allowed to bypass any branch protection there.
+#
+# Running it:
+#   - Scheduled runs only happen from the default branch (master), so the schedule only becomes active
+#     once this file has been merged there. The workflow_call from release.yaml works from any branch.
+#   - Manually: Actions > Firefox beta publish > Run workflow (or
+#     `gh workflow run firefox-beta-publish.yaml -f version=4.2.7 -f wait_minutes=60`). Leave the version
+#     empty to process the latest GitHub release. An explicit version that Mozilla have never been
+#     sent is an error; the latest release is only reported, because it may predate this automation.
+#
+# The signed file is published as kee-<version>-beta-signed.xpi. A future Firefox production (listed
+# channel) workflow can reuse scripts/amo.ts; only the environment, the update manifest handling and
+# the GitHub release asset name here are specific to the beta channel.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version (also the git tag and GitHub release name), e.g. 4.2.7"
+        required: true
+        type: string
+      wait_minutes:
+        description: "How long to wait for Mozilla to finish signing before giving up until the next scheduled run"
+        required: false
+        type: number
+        default: 0
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 4.2.7. Leave empty for the latest GitHub release."
+        required: false
+        type: string
+        default: ""
+      wait_minutes:
+        description: "How long to wait for Mozilla to finish signing"
+        required: false
+        type: number
+        default: 0
+  schedule:
+    - cron: "23 */2 * * *"
+
+permissions:
+  contents: read
+
+env:
+  GECKO_ID: keefox@chris.tomlinson
+  BETA_UPDATE_URL: https://raw.githubusercontent.com/kee-org/browser-addon-updates/master/beta/update.json
+
+jobs:
+  # Decides what to work on and whether there is anything left to do. This runs without the
+  # environment so that scheduled runs which find nothing to do need no secrets.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      explicit: ${{ steps.resolve.outputs.explicit }}
+      done: ${{ steps.resolve.outputs.done }}
+    steps:
+      - name: Work out the version and whether it is already published
+        id: resolve
+        run: |
+          explicit=false
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+            explicit=true
+          else
+            VERSION="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          fi
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$VERSION' is not a version number like 4.2.7"
+            exit 1
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "explicit=$explicit" >> $GITHUB_OUTPUT
+
+          done=false
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "kee-${VERSION}-beta-signed.xpi" \
+            && curl -fsS "$BETA_UPDATE_URL" | jq -e --arg v "$VERSION" '[.addons[$ENV.GECKO_ID].updates[].version] | index($v) != null' > /dev/null; then
+            done=true
+            echo "::notice::Version $VERSION has already been published to Firefox beta users. Nothing to do."
+          fi
+
+          # Scheduled and other runs without an explicit version stop asking Mozilla about a release
+          # once it is MAX_AGE_DAYS old, so that a release which was never submitted, or which was
+          # rejected, is not polled until the next release. Run the workflow by hand with the version
+          # to process an older release.
+          if [ "$done" = "false" ] && [ "$explicit" = "false" ]; then
+            PUBLISHED="$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json publishedAt --jq .publishedAt)"
+            AGE_DAYS=$(( ( $(date +%s) - $(date -d "$PUBLISHED" +%s) ) / 86400 ))
+            if [ "$AGE_DAYS" -ge "$MAX_AGE_DAYS" ]; then
+              done=true
+              echo "::notice::Release $VERSION is $AGE_DAYS days old, so it is no longer checked automatically. Run this workflow with version $VERSION to process it."
+            fi
+          fi
+          echo "done=$done" >> $GITHUB_OUTPUT
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          MAX_AGE_DAYS: 14
+
+  publish:
+    needs: check
+    if: ${{ needs.check.outputs.done != 'true' }}
+    runs-on: ubuntu-latest
+    environment: firefox-beta
+    permissions:
+      contents: write # upload the signed XPI to the GitHub release
+    # One run per version at a time. A run waiting for its turn is replaced by a newer waiting run
+    # for the same version, which repeats the same work. The group is per version so that a
+    # scheduled run for an older release cannot displace the run Release CI is waiting on.
+    # Runs for different versions may overlap; the push retry below handles that.
+    concurrency:
+      group: firefox-beta-publish-${{ needs.check.outputs.version }}
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      EXPLICIT: ${{ needs.check.outputs.explicit }}
+      WAIT_MINUTES: ${{ inputs.wait_minutes }}
+      SIGNED_NAME: kee-${{ needs.check.outputs.version }}-beta-signed.xpi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install the tools (the AMO helper script)
+        run: npm ci --ignore-scripts
+
+      # Exit codes of the helper: 0 signed, 10 never submitted, 11 awaiting review, 12 rejected.
+      - name: Ask Mozilla whether the signed file is ready
+        id: amo
+        run: |
+          deadline=$(( $(date +%s) + ${WAIT_MINUTES:-0} * 60 ))
+          while true; do
+            code=0
+            npx esno scripts/amo.ts status --guid "$GECKO_ID" --version "$VERSION" || code=$?
+            case $code in
+              0|12) break ;;
+              10|11) ;;
+              *) exit $code ;;
+            esac
+            [ "$(date +%s)" -ge "$deadline" ] && break
+            sleep 60
+          done
+          case $code in
+            0)
+              echo "signed=true" >> $GITHUB_OUTPUT
+              ;;
+            12)
+              echo "::error::Mozilla rejected or disabled version $VERSION. Check the review status in the AMO developer hub."
+              exit 1
+              ;;
+            11)
+              echo "::notice::Mozilla have not finished signing version $VERSION yet. A later scheduled run will publish it."
+              ;;
+            10)
+              if [ "$EXPLICIT" = "true" ]; then
+                echo "::error::Mozilla have no record of version $VERSION. It was never submitted for signing."
+                exit 1
+              fi
+              echo "::notice::Mozilla have no record of version $VERSION (it probably predates automated Firefox beta signing). Nothing to do."
+              ;;
+          esac
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+
+      - name: Download the signed XPI and verify its hash
+        if: ${{ steps.amo.outputs.signed == 'true' }}
+        run: npx esno scripts/amo.ts download --guid "$GECKO_ID" --version "$VERSION" --out "dist/signed/$SIGNED_NAME"
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+
+      - name: Check the signed XPI is what we expect
+        id: xpi
+        if: ${{ steps.amo.outputs.signed == 'true' }}
+        run: |
+          MANIFEST="$(unzip -p "dist/signed/$SIGNED_NAME" manifest.json)"
+          unzip -l "dist/signed/$SIGNED_NAME" | grep -q 'META-INF/' || { echo "::error::The XPI does not contain a signature"; exit 1; }
+          echo "$MANIFEST" | jq -e --arg v "$VERSION" '.version == $v' > /dev/null || { echo "::error::XPI manifest version is not $VERSION"; exit 1; }
+          echo "$MANIFEST" | jq -e --arg id "$GECKO_ID" '.browser_specific_settings.gecko.id == $id' > /dev/null || { echo "::error::XPI has an unexpected add-on ID"; exit 1; }
+          echo "$MANIFEST" | jq -e --arg u "$BETA_UPDATE_URL" '.browser_specific_settings.gecko.update_url == $u' > /dev/null || { echo "::error::XPI is not the beta build (wrong update_url)"; exit 1; }
+          MIN_VERSION="$(echo "$MANIFEST" | jq -r '.browser_specific_settings.gecko.strict_min_version // ""')"
+          echo "strict_min_version=$MIN_VERSION" >> $GITHUB_OUTPUT
+
+      - name: Attach the signed XPI to the GitHub release
+        if: ${{ steps.amo.outputs.signed == 'true' }}
+        run: gh release upload "$VERSION" "dist/signed/$SIGNED_NAME" --repo "$GITHUB_REPOSITORY" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # The update manifest is only changed after the file it links to can be downloaded.
+      - name: Get a token that can push to the beta update manifest repository
+        id: app-token
+        if: ${{ steps.amo.outputs.signed == 'true' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ vars.BETA_UPDATES_APP_ID }}
+          private-key: ${{ secrets.BETA_UPDATES_APP_PRIVATE_KEY }}
+          owner: kee-org
+          repositories: browser-addon-updates
+
+      - name: Checkout our beta update repo
+        if: ${{ steps.amo.outputs.signed == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: kee-org/browser-addon-updates
+          ref: master
+          token: ${{ steps.app-token.outputs.token }}
+          path: browser-addon-updates
+
+      - name: Add the version to the beta update manifest
+        if: ${{ steps.amo.outputs.signed == 'true' }}
+        run: |
+          UPDATE_LINK="https://github.com/${GITHUB_REPOSITORY}/releases/download/${VERSION}/${SIGNED_NAME}"
+          add_entry() {
+            npx esno scripts/amo.ts update-manifest --file browser-addon-updates/beta/update.json --guid "$GECKO_ID" --version "$VERSION" --link "$UPDATE_LINK" --xpi "dist/signed/$SIGNED_NAME" --strict-min-version "$MIN_VERSION"
+          }
+          cd browser-addon-updates
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          cd ..
+          for attempt in 1 2 3; do
+            rm -f "$GITHUB_OUTPUT.changed"
+            GITHUB_OUTPUT="$GITHUB_OUTPUT.changed" add_entry
+            if ! grep -q '^changed=true$' "$GITHUB_OUTPUT.changed"; then
+              echo "Version $VERSION is already in the update manifest."
+              exit 0
+            fi
+            git -C browser-addon-updates diff
+            git -C browser-addon-updates commit -am "Automatic release of beta version $VERSION"
+            if git -C browser-addon-updates push origin HEAD:master; then
+              exit 0
+            fi
+            # Someone else pushed first. Start again from their version.
+            git -C browser-addon-updates fetch origin master
+            git -C browser-addon-updates reset --hard origin/master
+          done
+          echo "::error::Could not push to the update manifest repository"
+          exit 1
+        env:
+          MIN_VERSION: ${{ steps.xpi.outputs.strict_min_version }}

@@ -111,7 +111,6 @@
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
     "lint:xpi": "web-ext lint --source-dir ./extension",
-    "sign:xpi:beta": "cross-env WEB_EXT_ARTIFACTS_DIR=./dist/signed web-ext sign --source-dir ./extension --channel=unlisted",
     "tsc": "vue-tsc --noEmit"
   }
 }

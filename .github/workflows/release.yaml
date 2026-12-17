@@ -9,6 +9,9 @@ jobs:
     permissions:
       contents: write # push the tag and create the GitHub release
       id-token: write # keyless Google sign-in for the Chrome Web Store
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      released: ${{ steps.released.outputs.released }}
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -31,9 +34,11 @@ jobs:
           KEE_VERSION_MANIFEST=`sed -nE 's/^.*"version": "([0-9]{1,}\\.[0-9]{1,})\\.[0-9x]{1,}"\\,/\\1/p' package.json | tr -d '\\040\\011\\012\\015'`; KEE_VERSION_TAG=`git describe --abbrev=0 --tags | sed -E 's/^([0-9]{1,}\\.[0-9]{1,})\\.([0-9]{1,})$/\\1 \\2/g'`; echo "${KEE_VERSION_MANIFEST} ${KEE_VERSION_TAG}" | awk '{printf($1==$2?""$2"."$3+1:""$1".0")}' | xargs -I {} git tag -a {} -m "{}"
 
       - name: Update package.json based on the git tag we just created
+        id: version
         run: |
           NEW_KEE_VERSION=`git describe --abbrev=0 --tags`
           echo "NEW_KEE_VERSION=$NEW_KEE_VERSION" >> $GITHUB_ENV
+          echo "version=$NEW_KEE_VERSION" >> $GITHUB_OUTPUT
           sed -E 's/^(.*"version": ")(.*)("\,.*)/\1'"$NEW_KEE_VERSION"'\3/' package.json > package.json.tmp && mv package.json.tmp package.json
 
       - name: Setup
@@ -43,8 +48,8 @@ jobs:
 
       # We make sure that this version can build for production and we attach the
       # resulting artifacts to the GitHub release but we have to do the beta
-      # version of Firefox last because we can't force web-ext to sign a specific XPI file
-      # - it has to run the whole build again from scratch for some reason.
+      # version of Firefox last so that ./extension holds the Firefox beta build for the
+      # Firefox beta submission to Mozilla (see the firefox-beta-submit job).
 
       - name: Build and package Chrome beta
         run: npm run build-chrome:beta && npm run pack-chrome:beta
@@ -79,7 +84,27 @@ jobs:
 
       - name: Unit tests
         run: npm run test:unit
-      
+
+      # What the firefox-beta-submit job sends to Mozilla: the Firefox beta build that was just
+      # created (./extension) and the source code it was built from. Mozilla require the source
+      # because the build output is bundled. The archive is of the working tree rather than the git
+      # commit so that it has the version number we just wrote to package.json. It must be outside
+      # ./dist so that the GitHub release below does not attach it.
+      - name: Archive the source code for Mozilla
+        run: |
+          mkdir amo
+          git ls-files -z | xargs -0 zip -q amo/source.zip
+
+      - name: Keep the Firefox beta build and source code for the submission job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: firefox-beta-submission
+          path: |
+            extension
+            amo/source.zip
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Push git tag
         run: git push --tags
 
@@ -90,27 +115,18 @@ jobs:
           tag_name: ${{ env.NEW_KEE_VERSION }}
           fail_on_unmatched_files: true
           prerelease: false
-          body: "This is an automatically generated beta release. The first beta release for this major.minor version has been thoroughly tested; subsequent releases typically contain only new translations and occasional critical fixes with very limited scope. After beta testing this release may be promoted to a stable release. This message will be replaced if that happens. More information can be found at https://forum.kee.pm/t/versioning-and-releases/550 . To install this beta version into Firefox, make sure you select the signed .xpi file - not all the listed .xpi files are signed and a typical Firefox configuration will reject the unsigned versions. The exact name may vary but will contain the word beta and the file size will be slightly larger than the other .xpi files. The signed XPI may not be available yet. When Mozilla provide us with the signed XPI, we will add it to this release and enable automatic updates to that version if you already have an earlier beta release installed in your Firefox."
+          body: "This is an automatically generated beta release. The first beta release for this major.minor version has been thoroughly tested; subsequent releases typically contain only new translations and occasional critical fixes with very limited scope. After beta testing this release may be promoted to a stable release. This message will be replaced if that happens. More information can be found at https://forum.kee.pm/t/versioning-and-releases/550 . To install this beta version into Firefox, make sure you select the signed .xpi file - not all the listed .xpi files are signed and a typical Firefox configuration will reject the unsigned versions. The signed file will be named kee-${{ env.NEW_KEE_VERSION }}-beta-signed.xpi and its file size will be slightly larger than the other .xpi files. The signed XPI may not be available yet. When Mozilla provide us with the signed XPI, it will be added to this release automatically and automatic updates to that version will be enabled if you already have an earlier beta release installed in your Firefox."
           files: |
             dist/**/*.xpi
             dist/**/*.zip
 
-      # #TODO: avoid waiting for this to finish since we know it will take hours-days!
-      # #TODO: Upload the current git archive as source code (verify version numbers, firefox variant manifest, etc.) once AMO API supports this
-      # - name: Request Firefox beta signing start
-      #   id: firefoxsign
-      #   run: |
-      #     mkdir dist/signed
-      #     echo "Signing debug build..."
-      #     npm run sign:xpi:beta
-      #   env:
-      #     WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
-      #     WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
-      #     NEW_KEE_VERSION: ${{ env.NEW_KEE_VERSION }}
-      
+      # Lets the Firefox jobs start even if the Chrome publication below fails
+      - name: Record that the release exists
+        id: released
+        run: echo "released=true" >> $GITHUB_OUTPUT
+
       - name: Sign in to Google as the Chrome Web Store service account
         id: google-auth
-        if: ${{ success() || ( failure() && steps.firefoxsign.conclusion == 'failure' ) }}
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.CHROME_WORKLOAD_IDENTITY_PROVIDER }}
@@ -125,10 +141,94 @@ jobs:
       # The production item is only ever updated by the manually triggered, approval-gated
       # "Chrome production release" workflow once beta testing has gone well.
       - name: Publish the new release to Chrome beta users
-        if: ${{ success() || ( failure() && steps.firefoxsign.conclusion == 'failure' ) }}
         run: .github/scripts/chrome-webstore-publish.sh hlicbbodnlbbflfihnjjffnjeaoglici dist/extension-beta.zip DEFAULT_PUBLISH # Kee beta
         env:
           CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
           CHROME_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
 
         #TODO: Edge auto-deployment
+
+  # Submits the Firefox beta build to Mozilla for signing as an unlisted add-on. Mozilla's review
+  # can take hours or days so this job only submits and does not wait for the result. The signed
+  # file is collected and published by firefox-beta-publish.yaml.
+  firefox-beta-submit:
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.released == 'true' }}
+    runs-on: ubuntu-latest
+    # The AMO_API_KEY and AMO_API_SECRET secrets live in this environment
+    environment: firefox-beta
+    permissions:
+      contents: read
+    env:
+      NEW_KEE_VERSION: ${{ needs.build.outputs.version }}
+      GECKO_ID: keefox@chris.tomlinson
+      BETA_UPDATE_URL: https://raw.githubusercontent.com/kee-org/browser-addon-updates/master/beta/update.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Install the tools (web-ext and the AMO helper script)
+        run: npm ci --ignore-scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: firefox-beta-submission
+          path: submission
+
+      - name: Check we are about to submit the Firefox beta build of this version
+        run: |
+          MANIFEST=submission/extension/manifest.json
+          jq -e --arg v "$NEW_KEE_VERSION" '.version == $v' $MANIFEST > /dev/null || { echo "::error::Manifest version does not match $NEW_KEE_VERSION"; exit 1; }
+          jq -e --arg id "$GECKO_ID" '.browser_specific_settings.gecko.id == $id' $MANIFEST > /dev/null || { echo "::error::Unexpected add-on ID"; exit 1; }
+          jq -e --arg u "$BETA_UPDATE_URL" '.browser_specific_settings.gecko.update_url == $u' $MANIFEST > /dev/null || { echo "::error::This is not the Firefox beta build (no beta update_url)"; exit 1; }
+          jq -e '.background.scripts' $MANIFEST > /dev/null || { echo "::error::This is not a Firefox build"; exit 1; }
+          test -s submission/amo/source.zip || { echo "::error::Source archive is missing"; exit 1; }
+
+      # A re-run of this job must not try to upload the same version number again because AMO
+      # would reject it. Exit codes of the helper: 10 = AMO has never seen this version.
+      - name: Check whether Mozilla already have this version
+        id: existing
+        run: |
+          code=0
+          npx esno scripts/amo.ts status --guid "$GECKO_ID" --version "$NEW_KEE_VERSION" || code=$?
+          case $code in
+            10) echo "submit=true" >> $GITHUB_OUTPUT ;;
+            0|11|12) echo "::notice::Mozilla already have version $NEW_KEE_VERSION so it will not be submitted again"; echo "submit=false" >> $GITHUB_OUTPUT ;;
+            *) exit $code ;;
+          esac
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+
+      # --approval-timeout 0 means we submit and do not wait for Mozilla to approve the file
+      - name: Submit to Mozilla for signing
+        if: ${{ steps.existing.outputs.submit == 'true' }}
+        run: |
+          npx web-ext sign --channel=unlisted --source-dir ./submission/extension --artifacts-dir ./amo-artifacts --upload-source-code ./submission/amo/source.zip --approval-timeout 0 --no-input
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+
+      - name: Show what Mozilla now report for this version
+        if: ${{ steps.existing.outputs.submit == 'true' }}
+        run: npx esno scripts/amo.ts status --guid "$GECKO_ID" --version "$NEW_KEE_VERSION" || true
+        env:
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+
+  # Collects the signed file from Mozilla if it is ready (it is rarely ready this soon, so
+  # the scheduled runs of the same workflow will usually be the ones that finish the job).
+  firefox-beta-publish:
+    needs: [build, firefox-beta-submit]
+    if: ${{ !cancelled() && needs.firefox-beta-submit.result == 'success' }}
+    permissions:
+      contents: write # upload the signed XPI to the GitHub release
+    uses: ./.github/workflows/firefox-beta-publish.yaml
+    with:
+      version: ${{ needs.build.outputs.version }}
+      wait_minutes: 30
+    secrets: inherit
