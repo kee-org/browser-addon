@@ -12,6 +12,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       released: ${{ steps.released.outputs.released }}
+      skip_firefox: ${{ steps.skip.outputs.firefox }}
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -40,6 +41,27 @@ jobs:
           echo "NEW_KEE_VERSION=$NEW_KEE_VERSION" >> $GITHUB_ENV
           echo "version=$NEW_KEE_VERSION" >> $GITHUB_OUTPUT
           sed -E 's/^(.*"version": ")(.*)("\,.*)/\1'"$NEW_KEE_VERSION"'\3/' package.json > package.json.tmp && mv package.json.tmp package.json
+
+      # Repository variables SKIP_CHROME and SKIP_FIREFOX (Settings > Secrets and variables >
+      # Actions > Variables) turn off publishing to that browser's beta users. Everything is still
+      # built and attached to the GitHub release. true, 1, yes, y and on (any case) count as set.
+      - name: Read which beta publications to skip
+        id: skip
+        run: |
+          truthy() {
+            case "$(printf '%s' "$1" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+              true|1|yes|y|on) echo true ;;
+              *) echo false ;;
+            esac
+          }
+          echo "chrome=$(truthy "$SKIP_CHROME")" >> $GITHUB_OUTPUT
+          echo "firefox=$(truthy "$SKIP_FIREFOX")" >> $GITHUB_OUTPUT
+          [ "$(truthy "$SKIP_CHROME")" = true ] && echo "::notice::SKIP_CHROME is set: the Chrome beta will not be published"
+          [ "$(truthy "$SKIP_FIREFOX")" = true ] && echo "::notice::SKIP_FIREFOX is set: the Firefox beta will not be submitted or published"
+          true
+        env:
+          SKIP_CHROME: ${{ vars.SKIP_CHROME }}
+          SKIP_FIREFOX: ${{ vars.SKIP_FIREFOX }}
 
       - name: Setup
         run: |
@@ -127,6 +149,7 @@ jobs:
 
       - name: Sign in to Google as the Chrome Web Store service account
         id: google-auth
+        if: ${{ steps.skip.outputs.chrome != 'true' }}
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.CHROME_WORKLOAD_IDENTITY_PROVIDER }}
@@ -141,6 +164,7 @@ jobs:
       # The production item is only ever updated by the manually triggered, approval-gated
       # "Chrome production release" workflow once beta testing has gone well.
       - name: Publish the new release to Chrome beta users
+        if: ${{ steps.skip.outputs.chrome != 'true' }}
         run: .github/scripts/chrome-webstore-publish.sh hlicbbodnlbbflfihnjjffnjeaoglici dist/extension-beta.zip DEFAULT_PUBLISH # Kee beta
         env:
           CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
@@ -153,7 +177,7 @@ jobs:
   # file is collected and published by firefox-beta-publish.yaml.
   firefox-beta-submit:
     needs: build
-    if: ${{ !cancelled() && needs.build.outputs.released == 'true' }}
+    if: ${{ !cancelled() && needs.build.outputs.released == 'true' && needs.build.outputs.skip_firefox != 'true' }}
     runs-on: ubuntu-latest
     # The AMO_API_KEY and AMO_API_SECRET secrets live in this environment
     environment: firefox-beta
@@ -208,10 +232,13 @@ jobs:
       - name: Submit to Mozilla for signing
         if: ${{ steps.existing.outputs.submit == 'true' }}
         run: |
+          # Strip any whitespace pasted into the secrets along with the values (AMO keys contain none)
+          export WEB_EXT_API_KEY="$(printf '%s' "$AMO_API_KEY" | tr -d '[:space:]')"
+          export WEB_EXT_API_SECRET="$(printf '%s' "$AMO_API_SECRET" | tr -d '[:space:]')"
           npx web-ext sign --channel=unlisted --source-dir ./submission/extension --artifacts-dir ./amo-artifacts --upload-source-code ./submission/amo/source.zip --approval-timeout 0 --no-input
         env:
-          WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
-          WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+          AMO_API_KEY: ${{ secrets.AMO_API_KEY }}
+          AMO_API_SECRET: ${{ secrets.AMO_API_SECRET }}
 
       - name: Show what Mozilla now report for this version
         if: ${{ steps.existing.outputs.submit == 'true' }}

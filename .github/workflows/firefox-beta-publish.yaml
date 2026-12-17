@@ -81,6 +81,18 @@ jobs:
       - name: Work out the version and whether it is already published
         id: resolve
         run: |
+          # The SKIP_FIREFOX repository variable stops scheduled runs too. Manual runs and the call from
+          # Release CI ignore it (Release CI does not call this workflow when it is set).
+          case "$(printf '%s' "$SKIP_FIREFOX" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+            true|1|yes|y|on)
+              if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+                echo "::notice::SKIP_FIREFOX is set, so scheduled runs do nothing."
+                echo "done=true" >> $GITHUB_OUTPUT
+                exit 0
+              fi
+              ;;
+          esac
+
           explicit=false
           if [ -n "$INPUT_VERSION" ]; then
             VERSION="$INPUT_VERSION"
@@ -119,6 +131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ inputs.version }}
           MAX_AGE_DAYS: 14
+          SKIP_FIREFOX: ${{ vars.SKIP_FIREFOX }}
 
   publish:
     needs: check
