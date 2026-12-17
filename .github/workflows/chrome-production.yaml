@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write # keyless Google sign-in for the Chrome Web Store
 
 jobs:
   publish:
@@ -53,12 +54,20 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
 
+      - name: Sign in to Google as the Chrome Web Store service account
+        id: google-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.CHROME_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CHROME_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+
       - name: Publish to the production Chrome Web Store item
         run: .github/scripts/chrome-webstore-publish.sh "$CHROME_PROD_EXTENSION_ID" dist/extension.zip "$PUBLISH_TYPE"
         env:
           PUBLISH_TYPE: ${{ inputs.publish_type }}
           CHROME_PROD_EXTENSION_ID: ${{ vars.CHROME_PROD_EXTENSION_ID }}
           CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
-          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
-          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
-          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}

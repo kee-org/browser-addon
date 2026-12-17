@@ -6,6 +6,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the tag and create the GitHub release
+      id-token: write # keyless Google sign-in for the Chrome Web Store
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -105,6 +108,17 @@ jobs:
       #     WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
       #     NEW_KEE_VERSION: ${{ env.NEW_KEE_VERSION }}
       
+      - name: Sign in to Google as the Chrome Web Store service account
+        id: google-auth
+        if: ${{ success() || ( failure() && steps.firefoxsign.conclusion == 'failure' ) }}
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.CHROME_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CHROME_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          create_credentials_file: false
+
       # Chrome Web Store API v2 has no "trusted testers" publish target. Beta testers are
       # whoever the beta item's visibility allows in the Developer Dashboard, and
       # DEFAULT_PUBLISH releases to them as soon as review approves the upload.
@@ -115,8 +129,6 @@ jobs:
         run: .github/scripts/chrome-webstore-publish.sh hlicbbodnlbbflfihnjjffnjeaoglici dist/extension-beta.zip DEFAULT_PUBLISH # Kee beta
         env:
           CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID }}
-          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
-          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
-          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          CHROME_ACCESS_TOKEN: ${{ steps.google-auth.outputs.access_token }}
 
         #TODO: Edge auto-deployment
