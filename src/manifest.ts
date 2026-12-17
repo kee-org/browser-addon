@@ -27,12 +27,12 @@ export async function getManifest() {
 
         // necessary to omit scripts in 2024 to avoid warning noise in Chrome
         // background: {
-        //     service_worker: "./dist/background/index.js",
+        //     service_worker: "dist/background/index.js",
         //     scripts: ["dist/background/index.js"],
         //     type: "module"
         //   } as any, // type error - doesn't support scripts
         background: {
-            service_worker: "./dist/background/index.js",
+            service_worker: "dist/background/index.js",
             type: "module"
         },
         content_scripts: [{
@@ -40,7 +40,7 @@ export async function getManifest() {
             matches: ["<all_urls>"],
             exclude_globs: [...KEE_VAULT_URL_PATTERNS, ...DEV_LOCALHOST_PATTERNS],
             js: [
-                "./dist/page/index.global.js"
+                "dist/page/index.global.js"
             ],
             run_at: "document_end"
         }, {
@@ -48,31 +48,31 @@ export async function getManifest() {
             matches: ["<all_urls>"],
             include_globs: [...KEE_VAULT_URL_PATTERNS, ...DEV_LOCALHOST_PATTERNS],
             js: [
-                "./dist/vault/index.global.js"
+                "dist/vault/index.global.js"
             ],
             run_at: "document_end"
         }
         ],
         icons: {
-            "16": "./assets/images/16.png",
-            "32": "./assets/images/32.png",
-            "48": "./assets/images/48.png",
-            "64": "./assets/images/64.png",
-            "96": "./assets/images/96.png",
-            "128": "./assets/images/128.png"
+            "16": "assets/images/16.png",
+            "32": "assets/images/32.png",
+            "48": "assets/images/48.png",
+            "64": "assets/images/64.png",
+            "96": "assets/images/96.png",
+            "128": "assets/images/128.png"
         },
         action: {
             "default_icon": {
-                "16": "./assets/images/16.png",
-                "32": "./assets/images/32.png",
-                "48": "./assets/images/48.png",
-                "64": "./assets/images/64.png"
+                "16": "assets/images/16.png",
+                "32": "assets/images/32.png",
+                "48": "assets/images/48.png",
+                "64": "assets/images/64.png"
             },
             "default_title": "Kee",
-            default_popup: "./dist/popup/index.html"
+            default_popup: "dist/popup/index.html"
         },
         options_ui: {
-            page: "./dist/settings/index.html",
+            page: "dist/settings/index.html",
             open_in_tab: true
         },
         permissions: [
