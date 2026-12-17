@@ -29,7 +29,7 @@ describe("shared Kee Vault URL list", () => {
         expect(page.exclude_globs).toEqual(expected);
         expect(vault.include_globs).toEqual(expected);
         expect(manifest.web_accessible_resources?.[0].matches).toContain("http://localhost/*");
-        expect(page.js).toEqual(["./dist/page/index.global.js"]);
-        expect(vault.js).toEqual(["./dist/vault/index.global.js"]);
+        expect(page.js).toEqual(["dist/page/index.global.js"]);
+        expect(vault.js).toEqual(["dist/vault/index.global.js"]);
     });
 });
