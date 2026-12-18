@@ -20,7 +20,7 @@
         "description": "Heading of the popup that asks the user to authorise the connection to KeePass by typing in a password."
     },
     "conn_setup_enter_password": {
-        "message": "Kirjoita tai kopioi todennuskoodi joka näkyy KeePassin \"Authorise a new connection\" ikkunassa. Sinun ei tarvitse muistaa tätä todennuskoodia. Jos kirjoitat sen väärin, joudut odottamaan hetken.",
+        "message": "Please enter the password displayed by the \"Authorise a new connection\" window. You do not need to remember this password. If you get it wrong you will be able to try again shortly.",
         "description": ""
     },
     "conn_setup_expired": {
@@ -30,6 +30,26 @@
     "conn_setup_failed": {
         "message": "Kee yhteys estettiin. Luultavasti kirjoitit salasanan väärin.",
         "description": "The most likely cause for this error is that the user typed in the wrong password. Otherwise it's likely to be a bug in the KPRPC protocol, which we would have expected to see some evidence of over the past 5 years."
+    },
+    "conn_setup_password_incorrect": {
+        "message": "Kee was not allowed to connect because the connection password you entered was incorrect.",
+        "description": "KeePassRPC rejected the one-time connection password that the user typed into Kee during the initial authorisation of the connection."
+    },
+    "conn_setup_pairing_expired": {
+        "message": "Kee was not allowed to connect because the connection password was not entered in time.",
+        "description": "KeePassRPC displayed a one-time connection password but the user did not enter it into Kee before KeePassRPC stopped waiting for it."
+    },
+    "conn_setup_throttled": {
+        "message": "Connections from Kee are temporarily refused because there have been too many unsuccessful attempts. Kee will try again in $1 seconds.",
+        "description": "KeePassRPC limits how often a new connection can be authorised, to protect against attempts to guess the connection password. $1 is the number of seconds until Kee tries again."
+    },
+    "conn_setup_stored_key_unknown": {
+        "message": "The secure connection that Kee previously set up is no longer recognised. This can happen if you use a different Kee Vault or KeePass installation or configuration file, or your operating system account has changed.",
+        "description": "Kee has a stored secret key from an earlier authorisation but KeePassRPC has no record of it, so the user must authorise the connection again."
+    },
+    "conn_setup_stored_key_rejected": {
+        "message": "The secure connection that Kee previously set up was rejected.",
+        "description": "Kee has a stored secret key from an earlier authorisation but it does not match the one KeePassRPC holds, so the user must authorise the connection again."
     },
     "conn_setup_invalid_param": {
         "message": "Kee lähetti kelpamattomat parametrit. Lisätietoja: $1",
@@ -60,7 +80,7 @@
         "description": "The KeePassRPC server does not offer some features that this version of Kee requires."
     },
     "conn_sl_high_label": {
-        "message": "Kysy tietokantayhteydelle salasanaa joka kerta kun käynnistän selaimen tai KeePassin.",
+        "message": "Ask for a new connection password every time I start my web browser, Kee Vault or KeePass.",
         "description": "Checkbox label to enable high security connection mode when authorising a connection to KeePassRPC"
     },
     "conn_sl_high": {
@@ -112,7 +132,7 @@
         "description": "Phrase used to prefix extra information about a variety of different messages that may or may not be available in the replacement string, usually relating to technical errors and often rendered in the Kee log rather than in a user-facing place."
     },
     "matched_logins_label": {
-        "message": "Sopivat kirjautumistiedot",
+        "message": "Matched entries",
         "description": "Header for panels/sections that contain the logins which Kee matched for this page/form"
     },
     "pref_Advanced_heading": {
@@ -223,6 +243,14 @@
         "message": "Tallenna nettisivun logo/kuvake (favicon)",
         "description": "Whether or not Kee will save the website's icon when a new entry is saved"
     },
+    "pref_alwaysOpenFloatingPopup_label": {
+        "message": "Always open floating popup",
+        "description": "Label of a checkbox in the Appearance settings. When ticked, Kee shows its popup in a small separate window next to the login field instead of under the toolbar button."
+    },
+    "pref_alwaysOpenFloatingPopup_explanation": {
+        "message": "Kee's popup opens in a small window next to the login field instead of under Kee's toolbar button. Kee always does this in windows that have no toolbar, such as sign-in popups. Clicking Kee's toolbar button still opens the usual popup.",
+        "description": "Explanation shown under the Always open floating popup checkbox in the Appearance settings."
+    },
     "pref_searchAllOpenDBs_label": {
         "message": "Etsi kaikista avoinna olevista Kee Vault ja KeePass tietokannoista",
         "description": ""
@@ -327,9 +355,17 @@
         "message": "ei nimeä",
         "description": "Used in place of a field name when the specific field has no name. Will be surrounded by [ square brackets ]"
     },
-    "matches_from_other_sites": {
-        "message": "Sopivat kirjautumistiedot muilta sivuilta",
-        "description": "Search results section header."
+    "matches_for_this_site": {
+        "message": "Matches for this site",
+        "description": "Popup section header for entries that match a login form on the current tab."
+    },
+    "entries_for_this_site": {
+        "message": "Entries for this site",
+        "description": "Popup section header for entries whose address loosely matches the website in the current tab when no login form was detected."
+    },
+    "entries_for_other_sites": {
+        "message": "Entries for other sites",
+        "description": "Popup section header for search results that do not match the website in the current tab."
     },
     "create_new_entry": {
         "message": "Luo uusi",
@@ -508,8 +544,8 @@
         "description": "Button user can click on to cause a message to hide and not reappear"
     },
     "upgrade_kee": {
-        "message": "Päivitä Kee",
-        "description": "Button user can click on to load a web page with instructions on how to upgrade Kee"
+        "message": "Upgrade",
+        "description": "Button user can click on to load a web page with instructions on how to upgrade a component such as the KeePassRPC KeePass plugin"
     },
     "pref_when_one_matching_network_login": {
         "message": "Kun Kee havaitsee vain yhden sopivan kirjautumistiedon (esim. HTTP Auth), kirjaudu automaattisesti",
@@ -748,7 +784,7 @@
         "description": "Action for user to abandon the changes to the entry that were in progress when the popup recently closed."
     },
     "password_profile_hint": {
-        "message": "Valitse mitä profiilia uusi salasana noudattaa. Profiili määrittää salasanan pituuden sekä siinä käytettävät merkit. Voit luoda uusia profiileja salasanan hallintasovelluksen kautta.",
+        "message": "Select which set of rules the new password will follow. Rules include password length and the type of characters that may be used. Create new profiles in your password manager.",
         "description": "Explains what a password profile is and how to create new ones."
     },
     "password_profile": {
@@ -770,6 +806,10 @@
     "url_mismatch_confirm": {
         "message": "Ymmärrän riskin. Täytä jatkossa kirjautumistiedot myös sivulla $1.",
         "description": "Label for a confirmation checkbox for the user to affirm that they want to enable the use of an entry on a new website."
+    },
+    "credentials_from_other_site": {
+        "message": "These credentials came from $1, which is a different site from the page you are on.",
+        "description": "Warning shown in the save/update view when the credentials offered for saving were submitted on a different website from the one the popup is open on. $1 is the host name of that other site and is shown in bold."
     },
     "make_additional_changes_using_full_editor": {
         "message": "Tarkempia muutoksia on mahdollista tehdä salasanan hallintasovelluksen kautta.",
@@ -819,8 +859,8 @@
         "message": "Tallenna uudet kohteen automaattisesti tänne",
         "description": "Description of checkbox that when enabled will change a setting such that the user is not prompted where to save future entries they create."
     },
-    "list_version_upgrade_4_0": {
-        "message": "Support for the latest web browsers (MV3);Faster connection to KeePass on some systems (requires KeePassRPC.plgx v2+);Lots of bug fixes and probably some new bugs introduced",
+    "list_version_upgrade_4_2": {
+        "message": "Kee now needs KeePassRPC 2.1 or newer and won't connect to older versions. Kee Vault users don't need to do anything.;Matched entries now show in Kee's main popup. We're one of the first password managers to enable this new security improvement, so you will no longer see matches inside the web page. The password generator has moved to the popup too.;We find more login fields, including on sites in more languages and for two-step sign-ins where you enter your username first.;Your saved entries also appear in the popup on pages without a login form, such as 2FA or change-password pages.;We won't auto-fill hidden login forms, nor send a password saved for a secure (https) site to an insecure (http) version of it. A few sites may stop filling automatically when the page loads.;The password generator follows each site's password rules when known, and the new Insert feature puts the password straight into whichever field you right-clicked upon.;Fixes and improvements to password saving.;Support for entry expiration: Entries now show \"Expired\" or \"Expires in N days\", and you can choose to hide expired entries.; Entry icons are of higher quality and we now bundle a representation of standard icons with the addon to improve performance.;If you use the \"HIBP Offline Check plugin\" in KeePass, entries with a breached password show a red shield.",
         "description": "Changes for the version number in the string key name. Multiple items MUST be separated by a semicolon (;). Do not use a semi-colon except as a list-item (new line) separator."
     },
     "release_details_for_keepass_available_on_forum": {
@@ -886,6 +926,378 @@
     "you_recently_saved": {
         "message": "You recently saved an entry",
         "description": "A confirmation message after user has created or updated an entry."
+    },
+    "update_existing_offer_title": {
+        "message": "New password detected. Update $1?",
+        "description": "Heading of the offer shown in the save view when the password submitted for a saved account differs from the saved one. $1 is the username of the saved entry."
+    },
+    "update_existing_offer_review": {
+        "message": "Review and update",
+        "description": "Primary action in the offer to update an existing entry with a new password. Opens that entry in the edit view with the new password filled in."
+    },
+    "update_existing_offer_save_as_new": {
+        "message": "Save as new entry instead",
+        "description": "Secondary action in the offer to update an existing entry. Continues with the normal flow for creating a new entry."
+    },
+    "update_existing_offer_unavailable": {
+        "message": "Kee could not load that entry. You can save these credentials as a new entry instead.",
+        "description": "Warning shown in the save view when the existing entry offered for updating could not be loaded."
+    },
+    "change_password_button_tooltip": {
+        "message": "Change password on the website",
+        "description": "Tooltip and accessible name of the button on an entry that opens the website's change-password page."
+    },
+    "password_profile_suitable_for": {
+        "message": "Suitable for $1",
+        "description": "First entry in the password profile list when the current site has known password rules. $1 is the site's host name."
+    },
+    "password_rules_length_between": {
+        "message": "$1 to $2 characters",
+        "description": "Password rules chip: the password length must be between two values. $1 and $2 are numbers."
+    },
+    "password_rules_length_at_least": {
+        "message": "At least $1 characters",
+        "description": "Password rules chip: the password must be at least this long. $1 is a number."
+    },
+    "password_rules_length_at_most": {
+        "message": "At most $1 characters",
+        "description": "Password rules chip: the password must be no longer than this. $1 is a number."
+    },
+    "password_rules_required": {
+        "message": "Must include: $1",
+        "description": "Password rules chip listing the character classes a password must contain, for example upper or lower, digit. $1 is the list."
+    },
+    "password_rules_symbols": {
+        "message": "Symbols: $1",
+        "description": "Password rules chip listing the symbols a password may use. $1 is the list of symbols."
+    },
+    "password_rules_max_repeats": {
+        "message": "No more than $1 identical characters in a row",
+        "description": "Password rules chip: the longest run of the same character. $1 is a number."
+    },
+    "generator_action_insert": {
+        "message": "Insert",
+        "description": "Action button in the password generator that puts the generated password into the field the generator was opened for."
+    },
+    "generator_action_insert_and_copy": {
+        "message": "Insert and copy",
+        "description": "Action button in the password generator that puts the generated password into the field the generator was opened for and also copies it to the clipboard."
+    },
+    "generator_open_popup_title": {
+        "message": "Generate new password",
+        "description": "Title of a notification shown when Kee could not open its popup automatically to show the password generator."
+    },
+    "generator_open_popup_message": {
+        "message": "Click the Kee button in the browser toolbar to see the password generator.",
+        "description": "Shown when Kee could not open its popup automatically to show the password generator. The user can open it themselves."
+    },
+    "matches_open_popup_title": {
+        "message": "Kee",
+        "description": "Title of a notification shown when Kee could not open its popup automatically to show the matching entries for a page field."
+    },
+    "matches_open_popup_message": {
+        "message": "Click the Kee button in your browser's toolbar to choose an entry for this page.",
+        "description": "Shown when Kee could not open its popup automatically to show the matching entries for a page field. The user can open it themselves."
+    },
+    "generator_open_popup_message_no_toolbar": {
+        "message": "This window has no toolbar. Right-click the password field and choose Kee's password generator from the menu.",
+        "description": "Shown when Kee could not open its popup automatically to show the password generator and the window the user is in (such as a sign-in popup window) has no browser toolbar with a Kee button."
+    },
+    "matches_open_popup_message_no_toolbar": {
+        "message": "This window has no toolbar. Right-click the field to choose an entry from Kee's menu.",
+        "description": "Shown when Kee could not open its popup automatically to show the matching entries for a page field and the window the user is in (such as a sign-in popup window) has no browser toolbar with a Kee button."
+    },
+    "generator_insert_failed": {
+        "message": "Kee could not insert the password. The field may have been removed or cannot take a value. Click the field and try again.",
+        "description": "Shown in the password generator when the generated password could not be put into the field it was opened for."
+    },
+    "password_leaked_warning": {
+        "message": "This password has appeared in a data breach",
+        "description": "Warning icon on an entry whose password was found in a data breach (recorded by a KeePass plugin). Used as a tooltip and accessible name."
+    },
+    "password_leaked_warning_count": {
+        "message": "This password has appeared in a data breach, seen $1 times",
+        "description": "Warning on an entry whose password was found in a data breach, when the breach count is known and more than one. $1 is the count, already formatted for the locale."
+    },
+    "password_leaked_warning_count_once": {
+        "message": "This password has appeared in a data breach, seen once",
+        "description": "Warning on an entry whose password was found in a data breach exactly once, when the breach count is known. Separate from the plural message so no plural form is needed."
+    },
+    "password_leaked_detail": {
+        "message": "$1. Change it on the website and anywhere else you use it.",
+        "description": "Sentence shown in an expanded entry under its title when its password was found in a data breach. $1 is the warning sentence (password_leaked_warning or one of its count variants)."
+    },
+    "expiry_chip_expired": {
+        "message": "Expired",
+        "description": "Chip on an entry whose expiry date has passed."
+    },
+    "expiry_chip_today": {
+        "message": "Expires today",
+        "description": "Chip on an entry that expires later today (UTC date)."
+    },
+    "expiry_chip_tomorrow": {
+        "message": "Expires tomorrow",
+        "description": "Chip on an entry that expires on the next day (UTC date)."
+    },
+    "expiry_chip_days": {
+        "message": "Expires in $1 days",
+        "description": "Chip on an entry that expires soon, two or more days away. $1 is the number of days, always 2 or more."
+    },
+    "expiry_tooltip": {
+        "message": "Expires on $1",
+        "description": "Tooltip on the expiry chip of an entry. $1 is the full local date of the expiry, for example Thursday, 31 December 2026."
+    },
+    "expiry_exact_expired": {
+        "message": "Expired: $1",
+        "description": "Line in an expanded entry with its exact expiry, when that date and time has already passed. $1 is the local date and time of the expiry."
+    },
+    "expiry_exact": {
+        "message": "Expires: $1",
+        "description": "Line in an expanded entry with its exact expiry. $1 is the local date and time of the expiry."
+    },
+    "expiry_notice_title": {
+        "message": "Some saved logins need attention",
+        "description": "Heading of the notice in the popup that lists saved logins for this page which have expired or will expire soon."
+    },
+    "expiry_notice_change_password": {
+        "message": "Change password",
+        "description": "Button in the expiry notice that opens the change-password page for an entry. Same meaning as the entry's own button."
+    },
+    "expiry_notice_later": {
+        "message": "Later",
+        "description": "Button in the expiry notice that hides the notice for one entry until the next local midnight."
+    },
+    "expiry_notice_ok": {
+        "message": "OK",
+        "description": "Button in the expiry notice that acknowledges it and hides the notice for one entry until the next local midnight."
+    },
+    "expiry_notice_more": {
+        "message": "and $1 more",
+        "description": "Last line of the expiry notice when more entries need attention than are listed. $1 is the number of entries not listed."
+    },
+    "expiry_label": {
+        "message": "Expires",
+        "description": "Label of the select in the save view that chooses an entry's expiry."
+    },
+    "expiry_keep": {
+        "message": "Keep current expiry",
+        "description": "Option in the expiry select of an existing entry: the expiry stored in KeePass is not changed."
+    },
+    "expiry_never": {
+        "message": "Never",
+        "description": "Option in the expiry select: the entry never expires."
+    },
+    "expiry_preset_1w": {
+        "message": "1 week",
+        "description": "Option in the expiry select: the entry expires one week after the save."
+    },
+    "expiry_preset_2w": {
+        "message": "2 weeks",
+        "description": "Option in the expiry select: the entry expires two weeks after the save."
+    },
+    "expiry_preset_1m": {
+        "message": "1 month",
+        "description": "Option in the expiry select: the entry expires one calendar month after the save."
+    },
+    "expiry_preset_3m": {
+        "message": "3 months",
+        "description": "Option in the expiry select: the entry expires three calendar months after the save."
+    },
+    "expiry_preset_6m": {
+        "message": "6 months",
+        "description": "Option in the expiry select: the entry expires six calendar months after the save."
+    },
+    "expiry_preset_1y": {
+        "message": "1 year",
+        "description": "Option in the expiry select: the entry expires one year after the save."
+    },
+    "expiry_hint": {
+        "message": "Expires on $1",
+        "description": "Hint under the expiry select when a preset is chosen. $1 is the local date the entry will expire on."
+    },
+    "expiry_current": {
+        "message": "Currently expires on $1",
+        "description": "Hint under the expiry select of an existing entry that expires, when the expiry is kept. $1 is the local date."
+    },
+    "pref_expiry_heading": {
+        "message": "Expired entries",
+        "description": "Heading of the settings section for expired entries."
+    },
+    "pref_expiredEntriesMode_label": {
+        "message": "Expired entries",
+        "description": "Label of the setting that chooses what Kee does with expired entries."
+    },
+    "pref_expiredEntriesMode_remind": {
+        "message": "Remind me",
+        "description": "Option of the expired-entries setting: expired entries are kept, and a notice is shown for them."
+    },
+    "pref_expiredEntriesMode_hide": {
+        "message": "Hide them",
+        "description": "Option of the expired-entries setting: expired entries are not suggested, filled or found by search."
+    },
+    "pref_expiredEntriesMode_hint": {
+        "message": "Hidden entries are not suggested, filled or found by search in Kee. Use KeePass to find them.",
+        "description": "Explanation under the expired-entries setting, shown in the settings page."
+    },
+    "pref_expiryReminderDays_label": {
+        "message": "Warn about entries expiring within (days)",
+        "description": "Label of the setting for how many days before expiry an entry is flagged as expiring soon (0 to 365)."
+    },
+    "passkey_consent_window_title": {
+        "message": "Kee passkey request",
+        "description": "Fixed title of the passkey consent window. Never contains site text."
+    },
+    "passkey_consent_loading": {
+        "message": "Loading...",
+        "description": "Shown in the passkey consent window until the request arrives."
+    },
+    "passkey_consent_disconnected": {
+        "message": "Kee lost the connection to this request. Close this window and try again.",
+        "description": "Shown when the passkey consent window loses its link to Kee."
+    },
+    "passkey_consent_heading_create": {
+        "message": "Save a passkey in Kee",
+        "description": "Heading of the passkey consent window when a passkey is being created."
+    },
+    "passkey_consent_heading_get": {
+        "message": "Sign in with a passkey",
+        "description": "Heading of the passkey consent window when a passkey is used to sign in."
+    },
+    "passkey_consent_heading_excluded": {
+        "message": "Passkey already saved",
+        "description": "Heading when Kee already has a passkey for this account on this site."
+    },
+    "passkey_consent_site_label": {
+        "message": "Website",
+        "description": "Label above the website address in the passkey consent window."
+    },
+    "passkey_consent_secure": {
+        "message": "Secure site",
+        "description": "Label on the chip that shows the website connection is secure."
+    },
+    "passkey_consent_rpid_label": {
+        "message": "Passkey domain",
+        "description": "Label above the domain the passkey is bound to."
+    },
+    "passkey_consent_idn_warning": {
+        "message": "This domain name contains international characters. Check it carefully.",
+        "description": "Warning shown when the domain name is written in punycode (xn-- labels)."
+    },
+    "passkey_consent_parent_domain": {
+        "message": "This passkey will work on all of $1.",
+        "description": "Line shown when the passkey domain is a parent of the website's domain. $1 is the passkey domain."
+    },
+    "passkey_consent_from_site": {
+        "message": "Provided by the site (not checked by Kee):",
+        "description": "Heading above names supplied by the website in the passkey consent window."
+    },
+    "passkey_consent_site_name": {
+        "message": "Site name: $1",
+        "description": "A name supplied by the website. $1 is the name."
+    },
+    "passkey_consent_account_name": {
+        "message": "Account name: $1",
+        "description": "A user name supplied by the website. $1 is the name."
+    },
+    "passkey_consent_display_name": {
+        "message": "Display name: $1",
+        "description": "A display name supplied by the website. $1 is the name."
+    },
+    "passkey_consent_excluded_message": {
+        "message": "Kee already has a passkey for this account on this site.",
+        "description": "Message when a passkey for this account already exists in Kee."
+    },
+    "passkey_consent_create_prompt": {
+        "message": "Choose the database to save the passkey in.",
+        "description": "Prompt above the database choice when a passkey is being created."
+    },
+    "passkey_consent_saving_to": {
+        "message": "The passkey will be saved in $1.",
+        "description": "Shown when there is one database to save into. $1 is the database name."
+    },
+    "passkey_consent_get_prompt": {
+        "message": "Choose the account to sign in with.",
+        "description": "Prompt above the list of passkeys when signing in."
+    },
+    "passkey_consent_candidate_title_user": {
+        "message": "$1 ($2)",
+        "description": "Name of one passkey in the list: entry title and user name. $1 is the title, $2 the user name."
+    },
+    "passkey_consent_candidate_detail": {
+        "message": "$1, group $2, created $3",
+        "description": "Detail line of one passkey in the list. $1 database, $2 group path, $3 creation date."
+    },
+    "passkey_consent_no_username": {
+        "message": "no user name",
+        "description": "Used in place of an empty user name in the passkey list."
+    },
+    "passkey_consent_arming_hint": {
+        "message": "The main button turns on after a moment. This protects against clicks made by accident.",
+        "description": "Explains why the main button is disabled at first."
+    },
+    "passkey_consent_cancel": {
+        "message": "Cancel",
+        "description": "Button that cancels the passkey request."
+    },
+    "passkey_consent_use_browser": {
+        "message": "Use browser or another device",
+        "description": "Button that hands the request to the browser's own passkey dialog."
+    },
+    "passkey_consent_ok": {
+        "message": "OK",
+        "description": "Button that acknowledges the excluded-passkey notice."
+    },
+    "passkey_consent_save": {
+        "message": "Save passkey",
+        "description": "Button that saves the new passkey in Kee."
+    },
+    "passkey_consent_sign_in": {
+        "message": "Sign in",
+        "description": "Button that signs in with the chosen passkey."
+    },
+    "passkey_consent_close": {
+        "message": "Close",
+        "description": "Button that closes the passkey request after an error."
+    },
+    "passkey_consent_try_browser": {
+        "message": "Try the browser instead",
+        "description": "Button that hands the request to the browser after Kee failed."
+    },
+    "passkey_consent_signing": {
+        "message": "Signing...",
+        "description": "Shown while Kee completes the passkey request."
+    },
+    "passkey_consent_done": {
+        "message": "Done.",
+        "description": "Shown when the passkey request is complete."
+    },
+    "passkey_consent_error": {
+        "message": "Kee could not complete this request.",
+        "description": "Generic error shown in the passkey consent window. No server detail is shown."
+    },
+    "passkey_notify_possible_save_title": {
+        "message": "Passkey may have been saved",
+        "description": "Title of a notification shown after a passkey save could not be confirmed."
+    },
+    "passkey_notify_possible_save_message": {
+        "message": "A passkey for $1 may have been saved in KeePass. Check your database.",
+        "description": "Body of that notification. $1 is the site's domain."
+    },
+    "pref_passkeysEnabled_label": {
+        "message": "Use Kee for passkeys",
+        "description": "Label of the setting that lets Kee create and use passkeys."
+    },
+    "pref_passkeysEnabled_desc": {
+        "message": "Kee can create and sign in with passkeys stored in your KeePass database. This needs a version of KeePassRPC that supports passkeys. Passkeys are off until you turn this on.",
+        "description": "Explanation under the passkeys setting."
+    },
+    "pref_passkeysUnavailable_desc": {
+        "message": "Passkeys are not available in this browser version.",
+        "description": "Shown in settings when the browser cannot register the passkey scripts."
+    },
+    "pref_passkeysReload_desc": {
+        "message": "Reload open tabs after changing this setting.",
+        "description": "Note under the passkeys setting."
     },
     "KB_shortcut_simple_2_desc": {
         "message": "Kirjaudu salasananhallintaan/Valitse sopiva kirjautumistieto/Näytä sopivat kirjautumistiedot",
