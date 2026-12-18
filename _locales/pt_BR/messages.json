@@ -808,7 +808,7 @@
         "description": "Label for a confirmation checkbox for the user to affirm that they want to enable the use of an entry on a new website."
     },
     "credentials_from_other_site": {
-        "message": "These credentials came from $1, which is a different site from the page you are on.",
+        "message": "Estas credenciais vieram de $1, que é um site diferente da página em que você está.",
         "description": "Warning shown in the save/update view when the credentials offered for saving were submitted on a different website from the one the popup is open on. $1 is the host name of that other site and is shown in bold."
     },
     "make_additional_changes_using_full_editor": {
@@ -860,7 +860,7 @@
         "description": "Description of checkbox that when enabled will change a setting such that the user is not prompted where to save future entries they create."
     },
     "list_version_upgrade_4_2": {
-        "message": "Kee now needs KeePassRPC 2.1 or newer and won't connect to older versions. Kee Vault users don't need to do anything.;Matched entries now show in Kee's main popup. We're one of the first password managers to enable this new security improvement, so you will no longer see matches inside the web page. The password generator has moved to the popup too.;We find more login fields, including on sites in more languages and for two-step sign-ins where you enter your username first.;Your saved entries also appear in the popup on pages without a login form, such as 2FA or change-password pages.;We won't auto-fill hidden login forms, nor send a password saved for a secure (https) site to an insecure (http) version of it. A few sites may stop filling automatically when the page loads.;The password generator follows each site's password rules when known, and the new Insert feature puts the password straight into whichever field you right-clicked upon.;Fixes and improvements to password saving.;Support for entry expiration: Entries now show \"Expired\" or \"Expires in N days\", and you can choose to hide expired entries.; Entry icons are of higher quality and we now bundle a representation of standard icons with the addon to improve performance.;If you use the \"HIBP Offline Check plugin\" in KeePass, entries with a breached password show a red shield.",
+        "message": "O Kee agora exige o KeePassRPC 2.1 ou mais recente e não se conectará a versões anteriores. Usuários do Kee Vault não precisam fazer nada.;As entradas correspondentes agora aparecem no popup principal do Kee. Somos um dos primeiros gerenciadores de senhas a ativar essa nova melhoria de segurança, então você não verá mais as correspondências dentro da página da web. O gerador de senhas também foi movido para o popup.;Encontramos mais campos de login, inclusive em sites em mais idiomas e em logins em duas etapas, nos quais você informa primeiro o nome de usuário.;Suas entradas salvas também aparecem no popup em páginas sem formulário de login, como páginas de 2FA ou de alteração de senha.;Não preencheremos automaticamente formulários de login ocultos, nem enviaremos uma senha salva para um site seguro (https) a uma versão insegura (http) dele. Alguns sites podem deixar de ser preenchidos automaticamente quando a página é carregada.;O gerador de senhas segue as regras de senha de cada site quando conhecidas, e o novo recurso Inserir coloca a senha diretamente no campo em que você clicou com o botão direito.;Correções e melhorias no salvamento de senhas.;Suporte à expiração de entradas: as entradas agora mostram \"Expirada\" ou \"Expira em N dias\", e você pode optar por ocultar as entradas expiradas.;Os ícones das entradas têm qualidade superior e agora incluímos no complemento uma representação dos ícones padrão para melhorar o desempenho.;Se você usa o \"HIBP Offline Check plugin\" no KeePass, as entradas com uma senha vazada mostram um escudo vermelho.",
         "description": "Changes for the version number in the string key name. Multiple items MUST be separated by a semicolon (;). Do not use a semi-colon except as a list-item (new line) separator."
     },
     "release_details_for_keepass_available_on_forum": {
@@ -928,39 +928,39 @@
         "description": "A confirmation message after user has created or updated an entry."
     },
     "update_existing_offer_title": {
-        "message": "New password detected. Update $1?",
+        "message": "Nova senha detectada. Atualizar $1?",
         "description": "Heading of the offer shown in the save view when the password submitted for a saved account differs from the saved one. $1 is the username of the saved entry."
     },
     "update_existing_offer_review": {
-        "message": "Review and update",
+        "message": "Revisar e atualizar",
         "description": "Primary action in the offer to update an existing entry with a new password. Opens that entry in the edit view with the new password filled in."
     },
     "update_existing_offer_save_as_new": {
-        "message": "Save as new entry instead",
+        "message": "Salvar como nova entrada",
         "description": "Secondary action in the offer to update an existing entry. Continues with the normal flow for creating a new entry."
     },
     "update_existing_offer_unavailable": {
-        "message": "Kee could not load that entry. You can save these credentials as a new entry instead.",
+        "message": "O Kee não conseguiu carregar essa entrada. Você pode salvar estas credenciais como uma nova entrada.",
         "description": "Warning shown in the save view when the existing entry offered for updating could not be loaded."
     },
     "change_password_button_tooltip": {
-        "message": "Change password on the website",
+        "message": "Alterar a senha no site",
         "description": "Tooltip and accessible name of the button on an entry that opens the website's change-password page."
     },
     "password_profile_suitable_for": {
-        "message": "Suitable for $1",
+        "message": "Adequado para $1",
         "description": "First entry in the password profile list when the current site has known password rules. $1 is the site's host name."
     },
     "password_rules_length_between": {
-        "message": "$1 to $2 characters",
+        "message": "$1 a $2 caracteres",
         "description": "Password rules chip: the password length must be between two values. $1 and $2 are numbers."
     },
     "password_rules_length_at_least": {
-        "message": "At least $1 characters",
+        "message": "Pelo menos $1 caracteres",
         "description": "Password rules chip: the password must be at least this long. $1 is a number."
     },
     "password_rules_length_at_most": {
-        "message": "At most $1 characters",
+        "message": "No máximo $1 caracteres",
         "description": "Password rules chip: the password must be no longer than this. $1 is a number."
     },
     "password_rules_required": {
@@ -968,27 +968,27 @@
         "description": "Password rules chip listing the character classes a password must contain, for example upper or lower, digit. $1 is the list."
     },
     "password_rules_symbols": {
-        "message": "Symbols: $1",
+        "message": "Símbolos: $1",
         "description": "Password rules chip listing the symbols a password may use. $1 is the list of symbols."
     },
     "password_rules_max_repeats": {
-        "message": "No more than $1 identical characters in a row",
+        "message": "Não mais de $1 caracteres idênticos consecutivos",
         "description": "Password rules chip: the longest run of the same character. $1 is a number."
     },
     "generator_action_insert": {
-        "message": "Insert",
+        "message": "Inserir",
         "description": "Action button in the password generator that puts the generated password into the field the generator was opened for."
     },
     "generator_action_insert_and_copy": {
-        "message": "Insert and copy",
+        "message": "Inserir e copiar",
         "description": "Action button in the password generator that puts the generated password into the field the generator was opened for and also copies it to the clipboard."
     },
     "generator_open_popup_title": {
-        "message": "Generate new password",
+        "message": "Gerar nova senha",
         "description": "Title of a notification shown when Kee could not open its popup automatically to show the password generator."
     },
     "generator_open_popup_message": {
-        "message": "Click the Kee button in the browser toolbar to see the password generator.",
+        "message": "Clique no botão do Kee na barra de ferramentas do navegador para ver o gerador de senhas.",
         "description": "Shown when Kee could not open its popup automatically to show the password generator. The user can open it themselves."
     },
     "matches_open_popup_title": {
@@ -996,35 +996,35 @@
         "description": "Title of a notification shown when Kee could not open its popup automatically to show the matching entries for a page field."
     },
     "matches_open_popup_message": {
-        "message": "Click the Kee button in your browser's toolbar to choose an entry for this page.",
+        "message": "Clique no botão do Kee na barra de ferramentas do seu navegador para escolher uma entrada para esta página.",
         "description": "Shown when Kee could not open its popup automatically to show the matching entries for a page field. The user can open it themselves."
     },
     "generator_open_popup_message_no_toolbar": {
-        "message": "This window has no toolbar. Right-click the password field and choose Kee's password generator from the menu.",
+        "message": "Esta janela não tem barra de ferramentas. Clique com o botão direito no campo de senha e escolha o gerador de senhas do Kee no menu.",
         "description": "Shown when Kee could not open its popup automatically to show the password generator and the window the user is in (such as a sign-in popup window) has no browser toolbar with a Kee button."
     },
     "matches_open_popup_message_no_toolbar": {
-        "message": "This window has no toolbar. Right-click the field to choose an entry from Kee's menu.",
+        "message": "Esta janela não tem barra de ferramentas. Clique com o botão direito no campo para escolher uma entrada no menu do Kee.",
         "description": "Shown when Kee could not open its popup automatically to show the matching entries for a page field and the window the user is in (such as a sign-in popup window) has no browser toolbar with a Kee button."
     },
     "generator_insert_failed": {
-        "message": "Kee could not insert the password. The field may have been removed or cannot take a value. Click the field and try again.",
+        "message": "Kee não pôde inserir a senha. O campo pode ter sido removido ou não pode receber um valor. Clique no campo e tente novamente.",
         "description": "Shown in the password generator when the generated password could not be put into the field it was opened for."
     },
     "password_leaked_warning": {
-        "message": "This password has appeared in a data breach",
+        "message": "Esta senha apareceu em um vazamento de dados",
         "description": "Warning icon on an entry whose password was found in a data breach (recorded by a KeePass plugin). Used as a tooltip and accessible name."
     },
     "password_leaked_warning_count": {
-        "message": "This password has appeared in a data breach, seen $1 times",
+        "message": "Esta senha apareceu em um vazamento de dados, vista $1 vezes",
         "description": "Warning on an entry whose password was found in a data breach, when the breach count is known and more than one. $1 is the count, already formatted for the locale."
     },
     "password_leaked_warning_count_once": {
-        "message": "This password has appeared in a data breach, seen once",
+        "message": "Esta senha apareceu em um vazamento de dados, vista uma vez",
         "description": "Warning on an entry whose password was found in a data breach exactly once, when the breach count is known. Separate from the plural message so no plural form is needed."
     },
     "password_leaked_detail": {
-        "message": "$1. Change it on the website and anywhere else you use it.",
+        "message": "$1. Altere isso no site e em qualquer outro lugar que você o utilize.",
         "description": "Sentence shown in an expanded entry under its title when its password was found in a data breach. $1 is the warning sentence (password_leaked_warning or one of its count variants)."
     },
     "expiry_chip_expired": {
@@ -1248,35 +1248,35 @@
         "description": "Button that acknowledges the excluded-passkey notice."
     },
     "passkey_consent_save": {
-        "message": "Save passkey",
+        "message": "Salvar chave de acesso",
         "description": "Button that saves the new passkey in Kee."
     },
     "passkey_consent_sign_in": {
-        "message": "Sign in",
+        "message": "Entrar",
         "description": "Button that signs in with the chosen passkey."
     },
     "passkey_consent_close": {
-        "message": "Close",
+        "message": "Fechar",
         "description": "Button that closes the passkey request after an error."
     },
     "passkey_consent_try_browser": {
-        "message": "Try the browser instead",
+        "message": "Experimente o navegador em vez disso",
         "description": "Button that hands the request to the browser after Kee failed."
     },
     "passkey_consent_signing": {
-        "message": "Signing...",
+        "message": "Entrando...",
         "description": "Shown while Kee completes the passkey request."
     },
     "passkey_consent_done": {
-        "message": "Done.",
+        "message": "Concluído.",
         "description": "Shown when the passkey request is complete."
     },
     "passkey_consent_error": {
-        "message": "Kee could not complete this request.",
+        "message": "Kee não pôde completar esta solicitação.",
         "description": "Generic error shown in the passkey consent window. No server detail is shown."
     },
     "passkey_notify_possible_save_title": {
-        "message": "Passkey may have been saved",
+        "message": "A chave de acesso pode ter sido salva",
         "description": "Title of a notification shown after a passkey save could not be confirmed."
     },
     "passkey_notify_possible_save_message": {
@@ -1284,15 +1284,15 @@
         "description": "Body of that notification. $1 is the site's domain."
     },
     "pref_passkeysEnabled_label": {
-        "message": "Use Kee for passkeys",
+        "message": "Usar o Kee para chaves de acesso",
         "description": "Label of the setting that lets Kee create and use passkeys."
     },
     "pref_passkeysEnabled_desc": {
-        "message": "Kee can create and sign in with passkeys stored in your KeePass database. This needs a version of KeePassRPC that supports passkeys. Passkeys are off until you turn this on.",
+        "message": "O Kee pode criar e entrar com chaves de acesso armazenadas no seu banco de dados KeePass. Isso requer uma versão do KeePassRPC que suporte chaves de acesso. As chaves de acesso estão desativadas até você ativá-las.",
         "description": "Explanation under the passkeys setting."
     },
     "pref_passkeysUnavailable_desc": {
-        "message": "Passkeys are not available in this browser version.",
+        "message": "Chaves de acesso não estão disponíveis nesta versão do navegador.",
         "description": "Shown in settings when the browser cannot register the passkey scripts."
     },
     "pref_passkeysReload_desc": {
