@@ -1028,43 +1028,43 @@
         "description": "Sentence shown in an expanded entry under its title when its password was found in a data breach. $1 is the warning sentence (password_leaked_warning or one of its count variants)."
     },
     "expiry_chip_expired": {
-        "message": "Expired",
+        "message": "Expirada",
         "description": "Chip on an entry whose expiry date has passed."
     },
     "expiry_chip_today": {
-        "message": "Expires today",
+        "message": "Expira hoje",
         "description": "Chip on an entry that expires later today (UTC date)."
     },
     "expiry_chip_tomorrow": {
-        "message": "Expires tomorrow",
+        "message": "Expira amanhã",
         "description": "Chip on an entry that expires on the next day (UTC date)."
     },
     "expiry_chip_days": {
-        "message": "Expires in $1 days",
+        "message": "Expira em $1 dias",
         "description": "Chip on an entry that expires soon, two or more days away. $1 is the number of days, always 2 or more."
     },
     "expiry_tooltip": {
-        "message": "Expires on $1",
+        "message": "Expira em $1",
         "description": "Tooltip on the expiry chip of an entry. $1 is the full local date of the expiry, for example Thursday, 31 December 2026."
     },
     "expiry_exact_expired": {
-        "message": "Expired: $1",
+        "message": "Expirado: $1",
         "description": "Line in an expanded entry with its exact expiry, when that date and time has already passed. $1 is the local date and time of the expiry."
     },
     "expiry_exact": {
-        "message": "Expires: $1",
+        "message": "Expira: $1",
         "description": "Line in an expanded entry with its exact expiry. $1 is the local date and time of the expiry."
     },
     "expiry_notice_title": {
-        "message": "Some saved logins need attention",
+        "message": "Alguns logins salvos precisam de atenção",
         "description": "Heading of the notice in the popup that lists saved logins for this page which have expired or will expire soon."
     },
     "expiry_notice_change_password": {
-        "message": "Change password",
+        "message": "Alterar senha",
         "description": "Button in the expiry notice that opens the change-password page for an entry. Same meaning as the entry's own button."
     },
     "expiry_notice_later": {
-        "message": "Later",
+        "message": "Depois",
         "description": "Button in the expiry notice that hides the notice for one entry until the next local midnight."
     },
     "expiry_notice_ok": {
@@ -1072,151 +1072,151 @@
         "description": "Button in the expiry notice that acknowledges it and hides the notice for one entry until the next local midnight."
     },
     "expiry_notice_more": {
-        "message": "and $1 more",
+        "message": "e $1 mais",
         "description": "Last line of the expiry notice when more entries need attention than are listed. $1 is the number of entries not listed."
     },
     "expiry_label": {
-        "message": "Expires",
+        "message": "Expira",
         "description": "Label of the select in the save view that chooses an entry's expiry."
     },
     "expiry_keep": {
-        "message": "Keep current expiry",
+        "message": "Manter validade atual",
         "description": "Option in the expiry select of an existing entry: the expiry stored in KeePass is not changed."
     },
     "expiry_never": {
-        "message": "Never",
+        "message": "Nunca",
         "description": "Option in the expiry select: the entry never expires."
     },
     "expiry_preset_1w": {
-        "message": "1 week",
+        "message": "1 semana",
         "description": "Option in the expiry select: the entry expires one week after the save."
     },
     "expiry_preset_2w": {
-        "message": "2 weeks",
+        "message": "2 semanas",
         "description": "Option in the expiry select: the entry expires two weeks after the save."
     },
     "expiry_preset_1m": {
-        "message": "1 month",
+        "message": "1 mês",
         "description": "Option in the expiry select: the entry expires one calendar month after the save."
     },
     "expiry_preset_3m": {
-        "message": "3 months",
+        "message": "3 meses",
         "description": "Option in the expiry select: the entry expires three calendar months after the save."
     },
     "expiry_preset_6m": {
-        "message": "6 months",
+        "message": "6 meses",
         "description": "Option in the expiry select: the entry expires six calendar months after the save."
     },
     "expiry_preset_1y": {
-        "message": "1 year",
+        "message": "1 ano",
         "description": "Option in the expiry select: the entry expires one year after the save."
     },
     "expiry_hint": {
-        "message": "Expires on $1",
+        "message": "Expira em $1",
         "description": "Hint under the expiry select when a preset is chosen. $1 is the local date the entry will expire on."
     },
     "expiry_current": {
-        "message": "Currently expires on $1",
+        "message": "Atualmente expira em $1",
         "description": "Hint under the expiry select of an existing entry that expires, when the expiry is kept. $1 is the local date."
     },
     "pref_expiry_heading": {
-        "message": "Expired entries",
+        "message": "Entradas expiradas",
         "description": "Heading of the settings section for expired entries."
     },
     "pref_expiredEntriesMode_label": {
-        "message": "Expired entries",
+        "message": "Entradas expiradas",
         "description": "Label of the setting that chooses what Kee does with expired entries."
     },
     "pref_expiredEntriesMode_remind": {
-        "message": "Remind me",
+        "message": "Me lembre",
         "description": "Option of the expired-entries setting: expired entries are kept, and a notice is shown for them."
     },
     "pref_expiredEntriesMode_hide": {
-        "message": "Hide them",
+        "message": "Esconda-os",
         "description": "Option of the expired-entries setting: expired entries are not suggested, filled or found by search."
     },
     "pref_expiredEntriesMode_hint": {
-        "message": "Hidden entries are not suggested, filled or found by search in Kee. Use KeePass to find them.",
+        "message": "Entradas ocultas não são sugeridas, preenchidas ou encontradas pela pesquisa no Kee. Use o KeePass para encontrá-las.",
         "description": "Explanation under the expired-entries setting, shown in the settings page."
     },
     "pref_expiryReminderDays_label": {
-        "message": "Warn about entries expiring within (days)",
+        "message": "Avisar sobre entradas expirando em (dias)",
         "description": "Label of the setting for how many days before expiry an entry is flagged as expiring soon (0 to 365)."
     },
     "passkey_consent_window_title": {
-        "message": "Kee passkey request",
+        "message": "Solicitação de chave de acesso pelo Kee",
         "description": "Fixed title of the passkey consent window. Never contains site text."
     },
     "passkey_consent_loading": {
-        "message": "Loading...",
+        "message": "Carregando...",
         "description": "Shown in the passkey consent window until the request arrives."
     },
     "passkey_consent_disconnected": {
-        "message": "Kee lost the connection to this request. Close this window and try again.",
+        "message": "Kee perdeu a conexão com esta solicitação. Feche esta janela e tente novamente.",
         "description": "Shown when the passkey consent window loses its link to Kee."
     },
     "passkey_consent_heading_create": {
-        "message": "Save a passkey in Kee",
+        "message": "Salvar uma chave de acesso no Kee",
         "description": "Heading of the passkey consent window when a passkey is being created."
     },
     "passkey_consent_heading_get": {
-        "message": "Sign in with a passkey",
+        "message": "Entrar com uma chave de acesso",
         "description": "Heading of the passkey consent window when a passkey is used to sign in."
     },
     "passkey_consent_heading_excluded": {
-        "message": "Passkey already saved",
+        "message": "Chave de acesso já salva",
         "description": "Heading when Kee already has a passkey for this account on this site."
     },
     "passkey_consent_site_label": {
-        "message": "Website",
+        "message": "Site",
         "description": "Label above the website address in the passkey consent window."
     },
     "passkey_consent_secure": {
-        "message": "Secure site",
+        "message": "Site seguro",
         "description": "Label on the chip that shows the website connection is secure."
     },
     "passkey_consent_rpid_label": {
-        "message": "Passkey domain",
+        "message": "Domínio da chave de acesso",
         "description": "Label above the domain the passkey is bound to."
     },
     "passkey_consent_idn_warning": {
-        "message": "This domain name contains international characters. Check it carefully.",
+        "message": "Este nome de domínio contém caracteres internacionais. Verifique-o cuidadosamente.",
         "description": "Warning shown when the domain name is written in punycode (xn-- labels)."
     },
     "passkey_consent_parent_domain": {
-        "message": "This passkey will work on all of $1.",
+        "message": "Esta chave de acesso funcionará em todos os $1.",
         "description": "Line shown when the passkey domain is a parent of the website's domain. $1 is the passkey domain."
     },
     "passkey_consent_from_site": {
-        "message": "Provided by the site (not checked by Kee):",
+        "message": "Fornecido pelo site (não verificado pela Kee):",
         "description": "Heading above names supplied by the website in the passkey consent window."
     },
     "passkey_consent_site_name": {
-        "message": "Site name: $1",
+        "message": "Nome do site: $1",
         "description": "A name supplied by the website. $1 is the name."
     },
     "passkey_consent_account_name": {
-        "message": "Account name: $1",
+        "message": "Nome da conta: $1",
         "description": "A user name supplied by the website. $1 is the name."
     },
     "passkey_consent_display_name": {
-        "message": "Display name: $1",
+        "message": "Nome de exibição: $1",
         "description": "A display name supplied by the website. $1 is the name."
     },
     "passkey_consent_excluded_message": {
-        "message": "Kee already has a passkey for this account on this site.",
+        "message": "Kee já possui uma chave de acesso para esta conta neste site.",
         "description": "Message when a passkey for this account already exists in Kee."
     },
     "passkey_consent_create_prompt": {
-        "message": "Choose the database to save the passkey in.",
+        "message": "Escolha o banco de dados para salvar a chave de acesso.",
         "description": "Prompt above the database choice when a passkey is being created."
     },
     "passkey_consent_saving_to": {
-        "message": "The passkey will be saved in $1.",
+        "message": "A chave de acesso será salva em $1.",
         "description": "Shown when there is one database to save into. $1 is the database name."
     },
     "passkey_consent_get_prompt": {
-        "message": "Choose the account to sign in with.",
+        "message": "Escolha a conta para fazer login.",
         "description": "Prompt above the list of passkeys when signing in."
     },
     "passkey_consent_candidate_title_user": {
@@ -1224,23 +1224,23 @@
         "description": "Name of one passkey in the list: entry title and user name. $1 is the title, $2 the user name."
     },
     "passkey_consent_candidate_detail": {
-        "message": "$1, group $2, created $3",
+        "message": "$1, grupo $2, criado $3",
         "description": "Detail line of one passkey in the list. $1 database, $2 group path, $3 creation date."
     },
     "passkey_consent_no_username": {
-        "message": "no user name",
+        "message": "sem nome de usuário",
         "description": "Used in place of an empty user name in the passkey list."
     },
     "passkey_consent_arming_hint": {
-        "message": "The main button turns on after a moment. This protects against clicks made by accident.",
+        "message": "O botão principal liga após um momento. Isso protege contra cliques feitos por acidente.",
         "description": "Explains why the main button is disabled at first."
     },
     "passkey_consent_cancel": {
-        "message": "Cancel",
+        "message": "Cancelar",
         "description": "Button that cancels the passkey request."
     },
     "passkey_consent_use_browser": {
-        "message": "Use browser or another device",
+        "message": "Use o navegador ou outro dispositivo",
         "description": "Button that hands the request to the browser's own passkey dialog."
     },
     "passkey_consent_ok": {
@@ -1280,7 +1280,7 @@
         "description": "Title of a notification shown after a passkey save could not be confirmed."
     },
     "passkey_notify_possible_save_message": {
-        "message": "A passkey for $1 may have been saved in KeePass. Check your database.",
+        "message": "Uma chave de acesso para $1 pode ter sido salva no KeePass. Verifique seu banco de dados.",
         "description": "Body of that notification. $1 is the site's domain."
     },
     "pref_passkeysEnabled_label": {
@@ -1296,7 +1296,7 @@
         "description": "Shown in settings when the browser cannot register the passkey scripts."
     },
     "pref_passkeysReload_desc": {
-        "message": "Reload open tabs after changing this setting.",
+        "message": "Recarregue as guias abertas após alterar esta configuração.",
         "description": "Note under the passkeys setting."
     },
     "KB_shortcut_simple_2_desc": {
