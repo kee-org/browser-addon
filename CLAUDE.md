@@ -195,6 +195,7 @@ Read `src/common/model/README.md`. Models cross JSON boundaries that Kee doesn't
 - The `Config` class lives in `config.ts`, and its defaults are set in `ConfigManager.ts` (`defaultConfig`).
 - Config is stored in `chrome.storage.local` as JSON **split into pages** (`keeConfigPageCount`, `keeConfigPage0..N`). Older `keefoxConfigPage*` keys are migrated when found.
 - `configManager.load()` must be awaited in every context before anything else is used. Each entry point does this, and changes from other contexts are picked up through `chrome.storage.onChanged`.
+- `load()` gives a stored config the default of every setting it lacks. `ConfigSyncManager` sends settings only when the vault lacks a value we would send, and ignores settings it doesn't know. It must never see a difference that sending can't remove: Kee Vault 2 saves and signals after every `UpdateAddonSettings`, so in Firefox (which reports a storage change for every save) that is an endless loop of vault saves.
 - Use `configManager.setASAP({...})` for a quick merge and save, or change `configManager.current` and then call `save()`.
 - **Migrations:** `LATEST_VERSION` (currently 8). To add a setting that needs migrating, increase it, add a `migrateToVersionN` to `ConfigMigrations`, and wire it into `migrateToLatestVersion`. Settings that don't need migrating can just be added to `Config` and `defaultConfig`.
 - Settings that sync with Kee Vault are whitelisted in `ConfigSyncManager.updateToRemoteConfig`. Be careful when you add to that list, because sync goes between different add-on versions.
