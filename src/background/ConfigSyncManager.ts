@@ -49,6 +49,16 @@ class ConfigSyncManager {
             return;
         }
 
+        // A newer add-on stored these settings, so their meaning may have changed. We can't read them safely, and sending
+        // ours would lower the version: the newer add-on would then raise it again, and so on. So nothing is synced until
+        // this add-on is updated. Applying them without sending would undo the user's changes here at every refresh.
+        if (config.version > configManager.current.version) {
+            KeeLog.info("Settings sync is paused because a newer version of Kee stored the settings in the vault.");
+            this.enabled = false;
+            this.lastKnownSynced = null;
+            return;
+        }
+
         if (config.version !== configManager.current.version) {
             configManager.migrateFromRemoteToLatestVersion();
         }
