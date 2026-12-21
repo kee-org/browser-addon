@@ -106,6 +106,39 @@ describe("settings sync reaches a stable state", () => {
         configSyncManager.updateToRemoteConfig(configManager.current);
         expect(sends).toHaveLength(3);
     });
+
+    it("does not touch settings stored by a newer version, and keeps the user's own", async () => {
+        const vault = { settings: { saveFavicons: false }, version: 9 };
+        const { sends, refresh, configManager, configSyncManager, vault: stored } = await setup(undefined, vault);
+        for (let i = 0; i < ROUNDS; i++) refresh();
+        configManager.current.autoFillForms = false;
+        configSyncManager.updateToRemoteConfig(configManager.current);
+        refresh();
+        expect(sends).toHaveLength(0);
+        expect(stored()).toEqual({ settings: { saveFavicons: false }, version: 9 });
+        expect(configManager.current.saveFavicons).toBe(true);
+        expect(configManager.current.autoFillForms).toBe(false);
+        expect(configManager.current.version).toBe(8);
+    });
+
+    it("stops syncing when a newer version stores its settings later on", async () => {
+        const { sends, refresh, configManager, configSyncManager } = await setup(undefined, EMPTY_VAULT);
+        refresh();
+        expect(sends).toHaveLength(1);
+        configSyncManager.updateFromRemoteConfig({ settings: { saveFavicons: false }, version: 9 }, SessionType.Event);
+        configManager.current.autoFillForms = false;
+        configSyncManager.updateToRemoteConfig(configManager.current);
+        expect(sends).toHaveLength(1);
+        expect(configManager.current.saveFavicons).toBe(true);
+    });
+
+    it("raises the version of settings stored by an older version, once", async () => {
+        const { sends, refresh, vault } = await setup(undefined, { settings: { saveFavicons: false }, version: 7 });
+        for (let i = 0; i < ROUNDS; i++) refresh();
+        expect(sends).toHaveLength(1);
+        expect(vault().version).toBe(8);
+        expect(vault().settings.saveFavicons).toBe(false);
+    });
 });
 
 describe("loading a config that lacks newer settings", () => {
