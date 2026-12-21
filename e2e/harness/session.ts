@@ -41,6 +41,8 @@ export interface VaultSetup {
     features?: string[];
     // Databases the mock serves. Defaults to defaultVault().
     databases?: MockDatabase[];
+    // The Kee settings stored in the vault. Omitted: the vault does not sync settings.
+    addonSettings?: KeeVaultMock["addonSettings"];
 }
 
 // The part of the popup's Pinia state that the tests read (see src/store/KeeState.ts).
@@ -226,6 +228,7 @@ export class E2ESession {
         this.mock.reset();
         if (setup.features) this.mock.features = [...setup.features];
         if (setup.databases) this.mock.databases = setup.databases;
+        if (setup.addonSettings) this.mock.addonSettings = setup.addonSettings;
 
         const page = await this.openVaultPage();
         const listMethod = this.mock.features.includes(FEATURE_DTO_V2_R2)

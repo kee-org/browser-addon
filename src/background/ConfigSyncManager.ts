@@ -93,12 +93,13 @@ class ConfigSyncManager {
             manualSubmitOverrideProhibited: !!settings.manualSubmitOverrideProhibited,
             autoFillFieldsWithExistingValue: settings.autoFillFieldsWithExistingValue
         };
-        const syncableConfig = {
-            settings: syncableSettings,
-            version: settings.version
-        };
+        // What is really sent: JSON has no undefined, so a setting without a value is left out. Comparing anything else
+        // with lastKnownSynced (which came from JSON) finds a difference that sending can never remove.
+        const syncableConfig: { settings: Partial<Config>; version: number } = JSON.parse(
+            JSON.stringify({ settings: syncableSettings, version: settings.version })
+        );
 
-        if (deepEqual(syncableConfig, this.lastKnownSynced)) return;
+        if (this.isKnownToRemote(syncableConfig)) return;
 
         const serialisedLatest = JSON.stringify(syncableConfig);
         KeeLog.debug(
@@ -108,7 +109,7 @@ class ConfigSyncManager {
         );
 
         try {
-            kee.KeePassRPC.updateAddonSettings(syncableSettings, settings.version);
+            kee.KeePassRPC.updateAddonSettings(syncableConfig.settings, settings.version);
             // Clone so changes via references later can't affect later comparison
             this.lastKnownSynced = JSON.parse(JSON.stringify(syncableConfig));
         } catch (e) {
@@ -118,6 +119,16 @@ class ConfigSyncManager {
             );
             throw e;
         }
+    }
+
+    // Whether the remote already has every setting we would send. Its other settings are ignored: Kee Vault merges what
+    // we send into what it has, so a setting stored by a different add-on version stays there whatever we send.
+    // This must not report a difference that sending cannot remove. Kee Vault 2 saves the vault each time we send and
+    // then signals that save, which makes us refresh and compare again.
+    private isKnownToRemote(config: { settings: Partial<Config>; version: number }) {
+        const remote = this.lastKnownSynced;
+        if (!remote || remote.version !== config.version) return false;
+        return Object.keys(config.settings).every(key => deepEqual(config.settings[key], remote.settings[key]));
     }
 
     public reset() {

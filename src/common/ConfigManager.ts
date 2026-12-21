@@ -149,10 +149,8 @@ export class ConfigManager {
     public async load() {
         // We completely replace current config with what we load because we
         // don't know that applying onto the defaults will result in a safe
-        // migration from any old version that we load. It would probably be
-        // fine but might require version comparisons... in which case we might
-        // as well just increment the version number and run a migration once
-        // rather than incur increased ongoing load costs.
+        // migration from any old version that we load. Settings that are still
+        // missing once the migrations have run get their defaults.
         const config = await chrome.storage.local.get();
         const pageCount = config["keeConfigPageCount"] as number;
 
@@ -178,6 +176,7 @@ export class ConfigManager {
         }
         this.fixInvalidConfigData();
         this.migrateToLatestVersion();
+        this.applyMissingDefaults();
     }
 
     // This is typically invalid due to the previous execution of alpha and beta code
@@ -228,6 +227,17 @@ export class ConfigManager {
         }
         /* eslint-enable no-fallthrough */
         this.save();
+    }
+
+    // A setting added after this config was last stored has no value in it, so it gets its default here. This runs after
+    // the migrations, which expect the config as it was stored. The result is not saved: every context does this when it
+    // loads, and the next save stores it. mruGroup has no default, so it stays undefined until the first entry is saved.
+    private applyMissingDefaults() {
+        for (const key of Object.keys(defaultConfig)) {
+            // The version says which migrations have run, so it is never guessed
+            if (key === "version" || this.current[key] !== undefined || defaultConfig[key] === undefined) continue;
+            this.current[key] = JSON.parse(JSON.stringify(defaultConfig[key]));
+        }
     }
 
     private reload(onLoaded?) {

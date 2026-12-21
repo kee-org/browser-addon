@@ -94,6 +94,9 @@ export class KeeVaultMock {
     fixedPassword: string | null = null;
     calls: RecordedCall[] = [];
     private generatedCount = 0;
+    // The Kee settings stored in the vault. null (the default) means the server does not sync settings. Set it to
+    // { settings: {}, version: -1 } for a Kee Vault 2 vault that has none stored yet.
+    addonSettings: { settings: Record<string, unknown>; version: number } | null = null;
     unexpected: UnexpectedCall[] = [];
     protocolEvents: ProtocolEvent[] = [];
 
@@ -135,6 +138,7 @@ export class KeeVaultMock {
     reset(): void {
         this.features = [...BASE_FEATURES];
         this.databases = defaultVault();
+        this.addonSettings = null;
         this.calls = [];
         this.unexpected = [];
         this.protocolEvents = [];
@@ -196,7 +200,7 @@ export class KeeVaultMock {
         const p = (Array.isArray(params) ? params : []) as unknown[];
         switch (method) {
             case "GetAllDatabases":
-                return { result: { dbs: this.databases.map(v1Database), config: null } };
+                return { result: { dbs: this.databases.map(v1Database), config: this.addonSettings } };
             case "FindLogins": {
                 const found = this.findEntries(p[0] as string[], p[5] as string, p[6] as string);
                 return { result: found.map(({ entry, db }) => v1Entry(entry, db)) };
@@ -210,11 +214,11 @@ export class KeeVaultMock {
                 return {
                     result: {
                         dbs: this.databases.map(db => ({ database: v2Database(db), icons: v2Icons(db) })),
-                        config: null
+                        config: this.addonSettings
                     }
                 };
             case "AllDatabases":
-                return { result: { dbs: this.databases.map(v2Database), config: null } };
+                return { result: { dbs: this.databases.map(v2Database), config: this.addonSettings } };
             case "FindEntries": {
                 const found = this.findEntries(p[0] as string[], p[2] as string, p[3] as string);
                 return { result: found.map(({ entry, db }) => v2Entry(entry, db)) };
@@ -262,6 +266,15 @@ export class KeeVaultMock {
                 }
                 return { result: null };
             case "UpdateAddonSettings":
+                // Kee Vault 2 merges the settings into the stored ones, saves the vault even when nothing changed,
+                // and signals the save
+                if (this.addonSettings) {
+                    this.addonSettings = {
+                        settings: { ...this.addonSettings.settings, ...(p[0] as Record<string, unknown>) },
+                        version: p[1] as number
+                    };
+                    setTimeout(() => this.signal(8), 0);
+                }
                 return { result: null };
             default:
                 return this.reject(method, "method not implemented by the mock");
