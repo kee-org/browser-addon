@@ -13,6 +13,7 @@ import { utils } from "./utils";
 import { Field } from "./model/Field";
 import { KeeLog } from "./Logger";
 import { DEFAULT_REMINDER_DAYS, pruneSnoozes } from "./expiry";
+import { SETTINGS_SYNC_BASE_KEY } from "./settingsSyncStorage";
 
 type SiteConfigNodeAndIndex = {
     node: SiteConfigNode;
@@ -103,6 +104,11 @@ export class ConfigManager {
     }
 
     private reloadOnStorageChange(changes: chrome.storage.StorageChange, area: string) {
+        // The settings sync state is written after each sync. Treating that as a config change would make the background
+        // compare and maybe send its settings again.
+        const keys = Object.keys(changes ?? {});
+        if (keys.length > 0 && keys.every(key => key === SETTINGS_SYNC_BASE_KEY)) return;
+
         // We assume every change requires a reload of the config data. Since we batch and
         // page the data to enable enough storage space this is likley safe for the
         // long-term but perhaps performance gains could be found around here one day.

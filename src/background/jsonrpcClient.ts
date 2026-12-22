@@ -29,7 +29,24 @@ communication between Kee and a KeePassRPC server.
 // Event sessions wrap the database list as { dbs, config }; WebSocket sessions return it bare.
 function readDatabaseList(sessionResponse: { sessionType: SessionType; resultWrapper?: { result?: any } }): any[] {
     const result = sessionResponse.resultWrapper?.result;
-    return sessionResponse.sessionType === SessionType.Event ? result.dbs : result;
+    const list = sessionResponse.sessionType === SessionType.Event ? result?.dbs : result;
+    return Array.isArray(list) ? list : [];
+}
+
+// Whether a session answered with data. An error reply has no result (or one that means nothing), and null means the
+// session has nothing to give, for example no database open. Either way the session gives no data.
+function hasResult(sessionResponse: { resultWrapper?: { result?: any; error?: any } } | undefined): boolean {
+    const resultWrapper = sessionResponse?.resultWrapper;
+    if (!resultWrapper || resultWrapper.error) return false;
+    return resultWrapper.result !== null && resultWrapper.result !== undefined;
+}
+
+// Names the vault that a settings sync session reported: the sorted file names of its databases, or null when it
+// reported none. Kee Vault 2 names its one database after an id stored in the vault, so the name is the same on every
+// device and over both session types.
+function vaultIdOf(fileNames: string[]): string | null {
+    const names = fileNames.filter(name => typeof name === "string" && name.length > 0).sort();
+    return names.length > 0 ? JSON.stringify(names) : null;
 }
 
 // A generated password that has not been backed up yet. Kept until it is used or this time passes.
@@ -441,7 +458,7 @@ export class jsonrpcClient {
         // Rebuild the icon cache from this refresh before converting any v2 database, so that
         // icon references can be resolved. Each v2 result is { database, icons }.
         const v2IconCollections = sessionResponses
-            .filter(s => s.v == 2 && s.sr.resultWrapper.result !== null)
+            .filter(s => s.v == 2 && hasResult(s.sr))
             .flatMap(s =>
                 (readDatabaseList(s.sr) as DatabaseAndIconsDto2[]).map(d => ({
                     dbFileName: d.database?.fileName,
@@ -450,9 +467,11 @@ export class jsonrpcClient {
             );
         this.iconCache.rebuild(v2IconCollections);
 
+        // The file names each session reported, whether or not a database of the same name came first from another one
+        const fileNamesBySession = new Map<SessionType, string[]>();
         for (const sessionResponseWrapper of sessionResponses) {
             const sessionResponse = sessionResponseWrapper.sr;
-            if (sessionResponse.resultWrapper.result !== null) {
+            if (hasResult(sessionResponse)) {
                 // The shape follows the session type: event sessions (Kee Vault) wrap the list as
                 // { dbs, config } for both DTO versions, WebSocket sessions (KeePassRPC) return the
                 // bare array.
@@ -461,6 +480,11 @@ export class jsonrpcClient {
                 for (const item of recievedDBs as Array<DatabaseDto | DatabaseAndIconsDto2>) {
                     const isV2 = sessionResponseWrapper.v == 2;
                     const db = isV2 ? (item as DatabaseAndIconsDto2).database : (item as DatabaseDto);
+                    if (!db) continue;
+                    fileNamesBySession.set(sessionResponse.sessionType, [
+                        ...(fileNamesBySession.get(sessionResponse.sessionType) ?? []),
+                        db.fileName
+                    ]);
                     if (!dbs.find(d => d.fileName === db.fileName)) {
                         dbs.push(
                             isV2 ? Database.fromKPRPCDatabaseDTO2(
@@ -479,10 +503,12 @@ export class jsonrpcClient {
                     }
                 }
                 if (isEventResponse && syncSession instanceof EventSessionManager) {
-                    // The default { settings: {}, version: -1 } is ignored by ConfigSyncManager
+                    // Runs before kee.updateKeePassDatabases below, in the same synchronous code, so that anything the
+                    // sync manager sends waits until the database list is current
                     configSyncManager.updateFromRemoteConfig(
                         sessionResponse.resultWrapper.result.config,
-                        SessionType.Event
+                        SessionType.Event,
+                        vaultIdOf(fileNamesBySession.get(SessionType.Event) ?? [])
                     );
                 }
             }
@@ -495,9 +521,13 @@ export class jsonrpcClient {
         if (syncSession instanceof WebsocketSessionManager) {
             try {
                 const settingsResponses = await this.kprpcClient.request([syncSession], "GetAddonSettings", []);
-                const result = settingsResponses?.[0]?.resultWrapper?.result;
+                const result = hasResult(settingsResponses?.[0]) ? settingsResponses[0].resultWrapper.result : null;
                 if (result) {
-                    configSyncManager.updateFromRemoteConfig(result, SessionType.Websocket);
+                    configSyncManager.updateFromRemoteConfig(
+                        result,
+                        SessionType.Websocket,
+                        vaultIdOf(fileNamesBySession.get(SessionType.Websocket) ?? [])
+                    );
                 }
             } catch (ex) {
                 KeeLog.warn(`Failed to get addon settings from the server: ${ex?.message}`);
@@ -529,6 +559,8 @@ export class jsonrpcClient {
         }
     }
 
+    // Resolves with the reply, so that the caller can tell whether the settings were stored. Nothing is sent, and
+    // undefined returned, when no session syncs settings.
     updateAddonSettings(settings: Partial<Config>, version: number) {
         // Same single-source rule as when reading the settings
         const sessionManager = this.settingsSyncSession();
@@ -536,7 +568,7 @@ export class jsonrpcClient {
             return;
         }
 
-        this.kprpcClient.request([sessionManager], "UpdateAddonSettings", [settings, version]);
+        return this.kprpcClient.request([sessionManager], "UpdateAddonSettings", [settings, version]);
     }
 
     async getPasswordProfiles() {
@@ -550,7 +582,7 @@ export class jsonrpcClient {
         const profiles: PasswordProfile[] = [];
         sessionResponses.sort(s => (s.sessionType === SessionType.Event ? -1 : 1));
         for (const sessionResponse of sessionResponses) {
-            if (sessionResponse.resultWrapper.result !== null) {
+            if (hasResult(sessionResponse) && Array.isArray(sessionResponse.resultWrapper.result)) {
                 for (const profileName of sessionResponse.resultWrapper.result as string[]) {
                     if (!profiles.find(p => p.name === profileName)) {
                         profiles.push({
@@ -589,7 +621,7 @@ export class jsonrpcClient {
             backupOnUse ? [profileName] : [profileName, url]
         );
         const sessionResponse = sessionResponses[0];
-        if (sessionResponse.resultWrapper.result !== null) {
+        if (hasResult(sessionResponse)) {
             const password = sessionResponse.resultWrapper.result;
             this.setPendingBackup(backupOnUse ? { password, sessionManager: session, url } : null);
             return password;

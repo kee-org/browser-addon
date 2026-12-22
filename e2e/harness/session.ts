@@ -43,6 +43,9 @@ export interface VaultSetup {
     databases?: MockDatabase[];
     // The Kee settings stored in the vault. Omitted: the vault does not sync settings.
     addonSettings?: KeeVaultMock["addonSettings"];
+    // The vault starts locked (see KeeVaultMock.locked and settingsKnown)
+    locked?: boolean;
+    settingsKnown?: boolean;
 }
 
 // The part of the popup's Pinia state that the tests read (see src/store/KeeState.ts).
@@ -229,6 +232,8 @@ export class E2ESession {
         if (setup.features) this.mock.features = [...setup.features];
         if (setup.databases) this.mock.databases = setup.databases;
         if (setup.addonSettings) this.mock.addonSettings = setup.addonSettings;
+        if (setup.locked) this.mock.locked = true;
+        if (setup.settingsKnown === false) this.mock.settingsKnown = false;
 
         const page = await this.openVaultPage();
         const listMethod = this.mock.features.includes(FEATURE_DTO_V2_R2)
@@ -238,7 +243,7 @@ export class E2ESession {
             description: `the extension to call ${listMethod}`
         });
 
-        const expected = this.mock.databases.length;
+        const expected = this.mock.locked ? 0 : this.mock.databases.length;
         const popup = await this.openPopup();
         try {
             await waitFor(
