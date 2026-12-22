@@ -42,6 +42,8 @@ async function setup(sessionType: SessionType, result: any) {
 describe("getAllDatabases v2 response shape by session type", () => {
     const dbs = allDatabasesAndIconsJson as any[];
     const config = { settings: { logLevel: 3 }, version: 8 };
+    // The sorted file names of the databases the event session reported
+    const vaultId = JSON.stringify(dbs.map(d => d.database.fileName).sort());
 
     beforeEach(() => vi.clearAllMocks());
 
@@ -51,13 +53,13 @@ describe("getAllDatabases v2 response shape by session type", () => {
         expect(updateKeePassDatabases).toHaveBeenCalledTimes(1);
         expect(updateKeePassDatabases.mock.calls[0][0].length).toBe(dbs.length);
         expect(updateKeePassDatabases.mock.calls[0][0][0].icon.iconImageData).toBe("PERSONAL-DB-ICON");
-        expect(updateFromRemoteConfig).toHaveBeenCalledWith(config, SessionType.Event);
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(config, SessionType.Event, vaultId);
     });
 
     it("passes the default { settings: {}, version: -1 } config through to the sync manager", async () => {
         const client = await setup(SessionType.Event, { dbs, config: { settings: {}, version: -1 } });
         await client.getAllDatabases();
-        expect(updateFromRemoteConfig).toHaveBeenCalledWith({ settings: {}, version: -1 }, SessionType.Event);
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith({ settings: {}, version: -1 }, SessionType.Event, vaultId);
     });
 
     it("reads a bare array from a WebSocket session and does not sync config", async () => {

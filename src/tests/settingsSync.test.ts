@@ -20,6 +20,9 @@ const KV2_FEATURES = [...KPRPC_FEATURES, "BROWSER_SETTINGS_SYNC"];
 
 const REMOTE_CONFIG = { settings: { logLevel: 3 }, version: 8 };
 const EVENT_CONFIG = { settings: { logLevel: 4 }, version: 8 };
+// The sorted file names of the databases each session reports
+const EVENT_VAULT_ID = JSON.stringify(["event.kdbx"]);
+const WS_VAULT_ID = JSON.stringify(["ws.kdbx"]);
 
 const updateKeePassDatabases = vi.fn();
 const updateFromRemoteConfig = vi.fn();
@@ -70,6 +73,8 @@ interface Scenario {
     settingsError?: Error;
     // Result of GetAddonSettings (default REMOTE_CONFIG, null when the server has none)
     settingsResult?: any;
+    // The whole reply (resultWrapper) of a session to the database list request, instead of its default
+    databaseReply?: { event?: any; websocket?: any };
 }
 
 async function setup(scenario: Scenario) {
@@ -94,7 +99,7 @@ async function setup(scenario: Scenario) {
         return managers.map(sm => ({
             sessionType: sm.sessionType,
             features: sm.features(),
-            resultWrapper: {
+            resultWrapper: scenario.databaseReply?.[sm.sessionType] ?? {
                 result: sm.sessionType === SessionType.Event ? { dbs: [fakeDb("event.kdbx")], config: EVENT_CONFIG } : [fakeDb("ws.kdbx")]
             }
         }));
@@ -172,7 +177,7 @@ describe("WebSocket server with BROWSER_SETTINGS_SYNC (Kee Vault 2 desktop)", ()
         const { client } = await setup({ websocket: { features: KV2_FEATURES } });
         await client.getAllDatabases();
         expect(updateFromRemoteConfig).toHaveBeenCalledTimes(1);
-        expect(updateFromRemoteConfig).toHaveBeenCalledWith(REMOTE_CONFIG, SessionType.Websocket);
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(REMOTE_CONFIG, SessionType.Websocket, WS_VAULT_ID);
     });
 
     it("does not call the sync manager when the server has no settings stored (null result)", async () => {
@@ -212,7 +217,7 @@ describe("event and flagged WebSocket sessions both active", () => {
         await client.getAllDatabases();
         expect(methodsCalled(request)).not.toContain("GetAddonSettings");
         expect(updateFromRemoteConfig).toHaveBeenCalledTimes(1);
-        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event);
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event, EVENT_VAULT_ID);
         expect(updateKeePassDatabases.mock.calls[0][0].map((d: any) => d.fileName).sort()).toEqual(["event.kdbx", "ws.kdbx"]);
     });
 
@@ -228,7 +233,7 @@ describe("event and flagged WebSocket sessions both active", () => {
         expect(client.settingsSyncSession()).toBe(smEvent);
         await client.getAllDatabases();
         expect(methodsCalled(request)).not.toContain("GetAddonSettings");
-        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event);
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event, EVENT_VAULT_ID);
     });
 });
 
@@ -238,7 +243,7 @@ describe("event session only (Kee Vault web)", () => {
     it("applies the bundled config with SessionType.Event and sends updates to the event manager", async () => {
         const { client, request, smEvent } = await setup({ event: { features: KV2_FEATURES } });
         await client.getAllDatabases();
-        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event);
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event, EVENT_VAULT_ID);
         expect(methodsCalled(request)).not.toContain("GetAddonSettings");
         client.updateAddonSettings({ logLevel: 2 }, 8);
         expect(request).toHaveBeenLastCalledWith([smEvent], "UpdateAddonSettings", [{ logLevel: 2 }, 8]);
@@ -284,7 +289,7 @@ describe("ConfigSyncManager source tracking", () => {
 
     it("records the source and enables sync on a valid config", async () => {
         const csm = await load();
-        csm.updateFromRemoteConfig(REMOTE_CONFIG, SessionType.Websocket);
+        csm.updateFromRemoteConfig(REMOTE_CONFIG, SessionType.Websocket, WS_VAULT_ID);
         expect(csm.currentSource()).toBe(SessionType.Websocket);
         expect(csm.enabled).toBe(true);
         expect(csm.lastKnownSynced).toEqual(REMOTE_CONFIG);
@@ -427,5 +432,119 @@ describe("closing sessions (kprpcClient)", () => {
         smEvent.isActive = () => eventActive;
         eventActive = false;
         expect(client.settingsSyncSession()).toBe(smWs);
+    });
+});
+
+describe("the order of a refresh (send only with a database open)", () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it("the event config reaches the sync manager before the database list is published", async () => {
+        const { client } = await setup({ event: { features: KV2_FEATURES } });
+        await client.getAllDatabases();
+        expect(updateFromRemoteConfig.mock.invocationCallOrder[0]).toBeLessThan(updateKeePassDatabases.mock.invocationCallOrder[0]);
+    });
+
+    it("work queued by the sync manager while it reads the event config runs after the database list is published", async () => {
+        let queuedRanAfterPublish: boolean | undefined;
+        updateFromRemoteConfig.mockImplementationOnce(() => {
+            void Promise.resolve().then(() => {
+                queuedRanAfterPublish = updateKeePassDatabases.mock.calls.length === 1;
+            });
+        });
+        const { client } = await setup({ event: { features: KV2_FEATURES } });
+        await client.getAllDatabases();
+        expect(queuedRanAfterPublish).toBe(true);
+    });
+
+    it("a locked vault that reports no database gives no vault id", async () => {
+        const { client } = await setup({
+            event: { features: KV2_FEATURES },
+            databaseReply: { event: { result: { dbs: [], config: { settings: {}, version: -1 } } } }
+        });
+        await client.getAllDatabases();
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith({ settings: {}, version: -1 }, SessionType.Event, null);
+    });
+
+    it("a locked Kee Vault 2 that leaves out the config passes undefined", async () => {
+        const { client } = await setup({ event: { features: KV2_FEATURES }, databaseReply: { event: { result: { dbs: [] } } } });
+        await client.getAllDatabases();
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(undefined, SessionType.Event, null);
+    });
+
+    it("the vault id is the sorted file names of the databases the sync session reported", async () => {
+        const { client } = await setup({
+            event: { features: KV2_FEATURES },
+            databaseReply: { event: { result: { dbs: [fakeDb("b.kdbx"), fakeDb("a.kdbx")], config: EVENT_CONFIG } } }
+        });
+        await client.getAllDatabases();
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event, JSON.stringify(["a.kdbx", "b.kdbx"]));
+    });
+});
+
+describe("error replies give no data (A3)", () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    const ERROR_REPLY = { error: { message: "No database is open." } };
+
+    it("an error reply to the database list adds no databases and does not stop the others", async () => {
+        const { client } = await setup({
+            event: { features: KV2_FEATURES },
+            websocket: { features: KPRPC_FEATURES },
+            databaseReply: { event: ERROR_REPLY }
+        });
+        await expect(client.getAllDatabases()).resolves.toBeUndefined();
+        expect(updateKeePassDatabases).toHaveBeenCalledTimes(1);
+        expect(updateKeePassDatabases.mock.calls[0][0].map((d: any) => d.fileName)).toEqual(["ws.kdbx"]);
+        expect(updateFromRemoteConfig).not.toHaveBeenCalled();
+    });
+
+    it("an error reply that also carries a result is still an error", async () => {
+        const { client } = await setup({
+            websocket: { features: KPRPC_FEATURES },
+            databaseReply: { websocket: { ...ERROR_REPLY, result: [fakeDb("ws.kdbx")] } }
+        });
+        await client.getAllDatabases();
+        expect(updateKeePassDatabases).toHaveBeenCalledWith([]);
+    });
+
+    it("an event reply without a database list adds no databases", async () => {
+        const { client } = await setup({ event: { features: KV2_FEATURES }, databaseReply: { event: { result: { config: EVENT_CONFIG } } } });
+        await client.getAllDatabases();
+        expect(updateKeePassDatabases).toHaveBeenCalledWith([]);
+        expect(updateFromRemoteConfig).toHaveBeenCalledWith(EVENT_CONFIG, SessionType.Event, null);
+    });
+
+    it("an error reply to GetAddonSettings is not passed to the sync manager", async () => {
+        const { client, request } = await setup({ websocket: { features: KV2_FEATURES } });
+        request.mockImplementationOnce(async (managers: any[]) =>
+            managers.map(sm => ({ sessionType: sm.sessionType, features: sm.features(), resultWrapper: { result: [fakeDb("ws.kdbx")] } }))
+        );
+        request.mockImplementationOnce(async () => [{ sessionType: SessionType.Websocket, features: KV2_FEATURES, resultWrapper: ERROR_REPLY }]);
+        await client.getAllDatabases();
+        expect(updateFromRemoteConfig).not.toHaveBeenCalled();
+    });
+
+    it("an error reply to GetPasswordProfiles gives no profiles from that session", async () => {
+        const { client, request } = await setup({ event: { features: KV2_FEATURES }, websocket: { features: KPRPC_FEATURES } });
+        request.mockImplementationOnce(async () => [
+            { sessionType: SessionType.Event, features: KV2_FEATURES, resultWrapper: ERROR_REPLY },
+            { sessionType: SessionType.Websocket, features: KPRPC_FEATURES, resultWrapper: { result: ["High"] } }
+        ]);
+        await expect(client.getPasswordProfiles()).resolves.toEqual([{ name: "High", sessionType: SessionType.Websocket }]);
+    });
+
+    it("an error reply to GeneratePassword gives no password", async () => {
+        const { client, request, smWs } = await setup({ websocket: { features: KPRPC_FEATURES } });
+        client.sessionManagerForPasswordProfile = () => smWs;
+        request.mockImplementationOnce(async () => [{ sessionType: SessionType.Websocket, features: KPRPC_FEATURES, resultWrapper: ERROR_REPLY }]);
+        await expect(client.generatePassword("High", "https://example.com/")).resolves.toBeUndefined();
+    });
+
+    it("updateAddonSettings resolves with the reply", async () => {
+        const { client, request } = await setup({ event: { features: KV2_FEATURES } });
+        request.mockImplementationOnce(async () => [{ sessionType: SessionType.Event, features: KV2_FEATURES, resultWrapper: ERROR_REPLY }]);
+        await expect(client.updateAddonSettings({ logLevel: 2 }, 8)).resolves.toEqual([
+            { sessionType: SessionType.Event, features: KV2_FEATURES, resultWrapper: ERROR_REPLY }
+        ]);
     });
 });

@@ -97,6 +97,11 @@ export class KeeVaultMock {
     // The Kee settings stored in the vault. null (the default) means the server does not sync settings. Set it to
     // { settings: {}, version: -1 } for a Kee Vault 2 vault that has none stored yet.
     addonSettings: { settings: Record<string, unknown>; version: number } | null = null;
+    // A locked vault reports no database and refuses settings writes, as Kee Vault 2 does. It still sends addonSettings,
+    // the settings it had when it was last open, unless settingsKnown is false (not opened since the app started): then
+    // the reply has no config at all.
+    locked = false;
+    settingsKnown = true;
     unexpected: UnexpectedCall[] = [];
     protocolEvents: ProtocolEvent[] = [];
 
@@ -139,6 +144,8 @@ export class KeeVaultMock {
         this.features = [...BASE_FEATURES];
         this.databases = defaultVault();
         this.addonSettings = null;
+        this.locked = false;
+        this.settingsKnown = true;
         this.calls = [];
         this.unexpected = [];
         this.protocolEvents = [];
@@ -147,6 +154,16 @@ export class KeeVaultMock {
     // Methods called so far, in call order.
     methodsCalled(): string[] {
         return this.calls.map(c => c.method);
+    }
+
+    // The databases a database list request reports, and the config sent with them to an event session
+    private listedDatabases(): MockDatabase[] {
+        return this.locked ? [] : this.databases;
+    }
+
+    private withConfig<T extends object>(result: T): T & { config?: KeeVaultMock["addonSettings"] } {
+        if (this.locked && !this.settingsKnown) return result;
+        return { ...result, config: this.addonSettings };
     }
 
     callsTo(method: string): RecordedCall[] {
@@ -200,7 +217,7 @@ export class KeeVaultMock {
         const p = (Array.isArray(params) ? params : []) as unknown[];
         switch (method) {
             case "GetAllDatabases":
-                return { result: { dbs: this.databases.map(v1Database), config: this.addonSettings } };
+                return { result: this.withConfig({ dbs: this.listedDatabases().map(v1Database) }) };
             case "FindLogins": {
                 const found = this.findEntries(p[0] as string[], p[5] as string, p[6] as string);
                 return { result: found.map(({ entry, db }) => v1Entry(entry, db)) };
@@ -212,13 +229,12 @@ export class KeeVaultMock {
             // An event session (Kee Vault) wraps the list as { dbs, config } for both DTO versions
             case "AllDatabasesAndIcons":
                 return {
-                    result: {
-                        dbs: this.databases.map(db => ({ database: v2Database(db), icons: v2Icons(db) })),
-                        config: this.addonSettings
-                    }
+                    result: this.withConfig({
+                        dbs: this.listedDatabases().map(db => ({ database: v2Database(db), icons: v2Icons(db) }))
+                    })
                 };
             case "AllDatabases":
-                return { result: { dbs: this.databases.map(v2Database), config: this.addonSettings } };
+                return { result: this.withConfig({ dbs: this.listedDatabases().map(v2Database) }) };
             case "FindEntries": {
                 const found = this.findEntries(p[0] as string[], p[2] as string, p[3] as string);
                 return { result: found.map(({ entry, db }) => v2Entry(entry, db)) };
@@ -266,6 +282,8 @@ export class KeeVaultMock {
                 }
                 return { result: null };
             case "UpdateAddonSettings":
+                // Kee Vault 2 refuses it while locked. Kee must not send it then, so it is reported as unexpected.
+                if (this.locked) return this.reject(method, "No database is open.");
                 // Kee Vault 2 merges the settings into the stored ones, saves the vault even when nothing changed,
                 // and signals the save
                 if (this.addonSettings) {

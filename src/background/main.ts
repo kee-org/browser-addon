@@ -63,6 +63,7 @@ async function ensureStarted() {
         // Useful for interactive debugging:
         // window.KeePersistentLogger.init(configManager.current.logLevel >= 4);
         KeeLog.attachConfig(configManager.current);
+        await configSyncManager.init();
         await showReleaseNotesAfterUpdate();
         await getPasskeyManager().restoreAfterRestart();
         await syncPasskeyScripts();
