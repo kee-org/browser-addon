@@ -15,6 +15,8 @@ const { fakeKee } = vi.hoisted(() => ({
         framePorts: new Map<number, any>(),
         findLogins: null as any,
         foregroundTabId: 1,
+        // The toolbar popup works on the foreground tab (see Kee.popupTargetTabId)
+        popupTargetTabId: (): number => fakeKee.foregroundTabId,
         persistentTabStates: new Map<number, any>(),
         store: {
             state: {

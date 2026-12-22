@@ -341,7 +341,10 @@ export class ConsentWindow {
                 const at = { x: point.x, y: point.y, button: "left" as const, clickCount: 1 };
                 await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
                 await this.cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
-                await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+                // The release can close the page before the browser answers, so a page that has gone was pressed.
+                await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }).catch(e => {
+                    if (!this.isClosed() && !/Session closed|Target closed/.test(String(e))) throw e;
+                });
                 return true;
             },
             { description }

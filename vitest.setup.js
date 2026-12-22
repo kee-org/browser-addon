@@ -39,6 +39,9 @@ const makeStorageArea = () => ({
 });
 
 globalThis.chrome = {
+    // commands.ts registers these listeners when it is imported (messageHandlers imports it)
+    commands: { onCommand: { addListener: vi.fn() } },
+    contextMenus: { onClicked: { addListener: vi.fn() } },
     runtime: {
         id: "test",
         getURL: vi.fn(path => `chrome-extension://test/${path.replace(/^\//, "")}`),

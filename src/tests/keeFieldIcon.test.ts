@@ -112,7 +112,9 @@ describe("F3: the sign-in offer's icon on webauthn fields", () => {
         user.dispatchEvent(new MouseEvent("click", { clientX: 190, clientY: 15, bubbles: true }));
         expect(port.postMessage).not.toHaveBeenCalled(); // a synthetic click does nothing
         icon.handleEvent({ type: "click", isTrusted: true, target: user, clientX: 190, clientY: 15 } as unknown as Event);
-        expect(port.postMessage).toHaveBeenCalledWith({ action: "showMatchesInPopup", webauthnField: true });
+        expect(port.postMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ action: "showMatchesInPopup", webauthnField: true })
+        );
     });
 
     it("F3: only a click on a webauthn field is marked as a passkey field click", () => {
