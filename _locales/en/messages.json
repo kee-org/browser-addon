@@ -1001,6 +1001,10 @@
     "message": "Kee now needs KeePassRPC 2.1 or newer and won't connect to older versions. Kee Vault users don't need to do anything.;Matched entries now show in Kee's main popup. We're one of the first password managers to enable this new security improvement, so you will no longer see matches inside the web page. The password generator has moved to the popup too.;We find more login fields, including on sites in more languages and for two-step sign-ins where you enter your username first.;Your saved entries also appear in the popup on pages without a login form, such as 2FA or change-password pages.;We won't auto-fill hidden login forms, nor send a password saved for a secure (https) site to an insecure (http) version of it. A few sites may stop filling automatically when the page loads.;The password generator follows each site's password rules when known, and the new Insert feature puts the password straight into whichever field you right-clicked upon.;Fixes and improvements to password saving.;Support for entry expiration: Entries now show \"Expired\" or \"Expires in N days\", and you can choose to hide expired entries.; Entry icons are of higher quality and we now bundle a representation of standard icons with the addon to improve performance.;If you use the \"HIBP Offline Check plugin\" in KeePass, entries with a breached password show a red shield.",
     "description": "Changes for the version number in the string key name. Multiple items MUST be separated by a semicolon (;). Do not use a semi-colon except as a list-item (new line) separator."
   },
+  "list_version_upgrade_4_3": {
+    "message": "Kee can now create passkeys and sign in with them. They are stored in your KeePass database (this needs KeePassRPC 2.2.0 or later) or in Kee Vault 2. Passkeys are off until you turn on \"Use Kee for passkeys\" in Kee's settings. Reload any open tabs after you change it.;You choose where each new passkey is saved, and it can go into an entry you already have. The popup shows which entries have a passkey and lets you remove it. Your browser still handles any passkey request that Kee can't.;If you want, sites can add a passkey to a login automatically after Kee fills it. Kee tells you when this happens and lets you undo it. This is off by default.;Sign-ins that ask for your username and password on separate pages work better, because Kee remembers which account you are using from one step to the next.;The window for network logins, where a site or proxy asks for a login before the page loads, has a new design. You can now type a login there and save it.;The Kee toolbar button shows how many entries match the current page.;A new setting lets you hide the Kee icons in input fields.;When more than one database is open, the popup shows which one an entry belongs to when you expand it.;When you remove a field while editing an entry, you can undo that until you save.",
+    "description": "Changes for the version number in the string key name. Multiple items MUST be separated by a semicolon (;). Do not use a semi-colon except as a list-item (new line) separator."
+  },
   "release_details_for_keepass_available_on_forum": {
     "message": "More details, including important information for KeePass users can be found in the release announcement on the community forum:",
     "description": "Statement - preceding a link - to notify users that there is a corresponding topic on the community forum that was posted just before this version was submitted to the web browser extension stores for review. Specifically this one calls out that it affects KeePass users (due to KeePassRPC.plgx related information)"
@@ -1508,6 +1512,10 @@
   "pref_passkeysEnabled_desc2": {
     "message": "Kee can create and sign in with passkeys stored in your KeePass database. This needs KeePassRPC 2.2.0 or later, or a Kee Vault 2 release that supports passkeys. Passkeys are off until you turn this on.",
     "description": "Explanation under the passkeys setting, naming the minimum KeePassRPC and Kee Vault versions."
+  },
+  "pref_passkeysUnavailable_desc": {
+    "message": "Passkeys are not available in this browser version.",
+    "description": "Shown in settings when the browser cannot register the passkey scripts."
   },
   "pref_passkeysReload_desc": {
     "message": "Reload open tabs after changing this setting.",
