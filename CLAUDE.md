@@ -4,7 +4,7 @@ Guidance for AI agents working in this repository. Read this before making chang
 
 ## What this project is
 
-**Kee** (`kee-browser-addon`, formerly "KeeFox") is a Manifest V3 WebExtension for **Firefox (158+) and Chromium (156+)**. It does password management in the browser, using one of two backends:
+**Kee** (`kee-browser-addon`, formerly "KeeFox") is a Manifest V3 WebExtension for **Firefox (153+) and Chromium (156+)**. It does password management in the browser, using one of two backends:
 
 1. **KeePass** desktop with the **KeePassRPC** (KPRPC) plugin. Kee talks to it over a local **WebSocket** (`ws://127.0.0.1:12546`), secured with SRP authentication and AES encryption.
 2. **Kee Vault** (`https://keevault.pm`, `app.kee.pm`, `app-beta.kee.pm`, `app-dev.kee.pm:8087`), a web app that runs a KPRPC server inside a browser tab. Kee talks to it through a content script using DOM CustomEvents (an "event session").
@@ -91,9 +91,9 @@ Vite 8 notes:
 **Dev mode:** in both browsers, the stubs point `<script src>` at the Vite dev server (`http://localhost:3303/<view>/main.ts`), which the dev CSP allows. The background and content-script builds use `vite build --watch` and work in both browsers. Changes to content scripts still need the extension reloaded and the page refreshed. Firefox devtools also needs restarting to see updated sources.
 
 ### Manifest differences (`src/manifest.ts`)
-- **Firefox:** `background.scripts` (event page) instead of `service_worker`. Keeps `browser_specific_settings.gecko` (id `keefox@chris.tomlinson`, `strict_min_version` 158). Removes `version_name`. Sets `action.default_area = "navbar"`.
+- **Firefox:** `background.scripts` (event page) instead of `service_worker`. Keeps `browser_specific_settings.gecko` (id `keefox@chris.tomlinson`, `strict_min_version` 153). Removes `version_name`. Sets `action.default_area = "navbar"`.
 - **Chrome:** removes `browser_specific_settings` and adds the `offscreen` permission (needed for the clipboard workaround).
-- **Minimum versions:** Firefox 158 (`strict_min_version`) and Chromium 156 (`minimum_chrome_version`). Both support `world: "MAIN"` script registration, so the passkey code has no fallback path for older browsers. `credentialObjects.ts` adds `toJSON` to the wrapped credential only when the browser's own `PublicKeyCredential.prototype.toJSON` exists.
+- **Minimum versions:** Firefox 153 (`strict_min_version`, the current ESR) and Chromium 156 (`minimum_chrome_version`). Both support `world: "MAIN"` script registration, so the passkey code has no fallback path for older browsers. `credentialObjects.ts` adds `toJSON` to the wrapped credential only when the browser's own `PublicKeyCredential.prototype.toJSON` exists.
 - Two content scripts:
   - `dist/page/index.global.js` runs in all frames on `<all_urls>`, *excluding* the Kee Vault URLs.
   - `dist/vault/index.global.js` runs only in the top frame, only on the Kee Vault URLs.

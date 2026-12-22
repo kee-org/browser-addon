@@ -3,7 +3,7 @@
 // field the user has just clicked (the field icon click focuses the field, which is what shows it).
 // So when the first attempt fails, the page frames are asked to blur their focused text field (which
 // closes such a dropdown), and the popup is opened again a moment later. Only then does the caller's
-// fallback run. Both supported browsers (Firefox 158+, Chrome 156+) have openPopup and need no user
+// fallback run. Both supported browsers (Firefox 153+, Chrome 156+) have openPopup and need no user
 // gesture for it, so the retry can wait.
 // No kee import here, so the logic can be tested on its own.
 
