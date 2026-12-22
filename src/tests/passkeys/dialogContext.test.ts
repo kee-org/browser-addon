@@ -1,26 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dialogContextFor, hasIdnLabel, sanitiseDisplay } from "../../background/passkeys/dialogContext";
+import { buildCreateView, dialogContextFor, hasIdnLabel } from "../../background/passkeys/dialogContext";
 import { parseBackgroundToDialog, Op, Uv } from "../../passkeys/messages";
 import type { PasskeyRequest } from "../../background/passkeys/PasskeyRequest";
 import { PasskeyState } from "../../background/passkeys/PasskeyRequest";
-
-describe("sanitiseDisplay (F-19, 11.2)", () => {
-    it("removes bidi embedding, override and isolate controls and C0/C1 controls", () => {
-        expect(sanitiseDisplay("pay‮pal.example")).toBe("paypal.example");
-        expect(sanitiseDisplay("a⁦b⁩c‎d‏e؜f")).toBe("abcdef");
-        expect(sanitiseDisplay("x\u0000y\u001Fz\u007Fw\u009Fq")).toBe("xyzwq");
-    });
-
-    it("truncates to 64 characters, counting code points", () => {
-        expect(sanitiseDisplay("a".repeat(100))).toHaveLength(64);
-        expect(Array.from(sanitiseDisplay("😀".repeat(70)))).toHaveLength(64);
-    });
-
-    it("returns an empty string for non-strings", () => {
-        expect(sanitiseDisplay(42)).toBe("");
-        expect(sanitiseDisplay(undefined)).toBe("");
-    });
-});
 
 describe("hasIdnLabel (F-19)", () => {
     it("flags any xn-- label, and nothing else", () => {
@@ -52,8 +34,15 @@ function req(overrides: Partial<PasskeyRequest>): PasskeyRequest {
         createdAt: 0,
         expiresAt: 0,
         dialogTokenHash: null,
+        surface: null,
         dialogWindowId: null,
+        overrideTabId: null,
         dialogPort: null,
+        conditional: false,
+        clickFrameId: null,
+        passwordsAvailable: false,
+        offerShown: false,
+        upgrade: false,
         armedAt: null,
         rendered: false,
         lastAlive: 0,
@@ -69,16 +58,29 @@ describe("dialogContextFor (6.7)", () => {
         expect((ctx as any).candidates[0].username).toBe("alice");
     });
 
-    it("a create context lists databases and no existing entries (v1), and passes the schema", () => {
+    it("F2: a create context carries the view's databases, groups and existing entries, and passes the schema", () => {
+        const view = buildCreateView({
+            databases: [{ dbFileName: "/db/a.kdbx", name: "Main", groups: [{ uuid: "g1", path: "Root" }] }],
+            existing: [],
+            userName: "alice",
+            mruGroupFor: () => undefined
+        });
         const ctx = dialogContextFor(
             req({
                 op: Op.Create,
                 candidates: [],
-                databases: [{ index: 0, name: "Main" }],
                 createUser: { userId: "AQ", userName: "alice", userDisplayName: "Alice", rpName: "Example", credProps: true }
-            })
+            }),
+            view
         );
-        expect(ctx).toMatchObject({ kind: "context", op: "create", databases: [{ index: 0, name: "Main" }], existingEntries: [] });
+        expect(ctx).toMatchObject({
+            kind: "context",
+            op: "create",
+            databases: [{ index: 0, name: "Main", defaultGroupIndex: 0 }],
+            groups: [{ index: 0, dbIndex: 0, path: "Root" }],
+            existingEntries: [],
+            defaultExistingIndex: -1
+        });
         expect(parseBackgroundToDialog(ctx)).not.toBeNull();
     });
 });

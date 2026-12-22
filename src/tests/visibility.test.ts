@@ -74,7 +74,7 @@ describe("isVisible", () => {
         expect(isVisible(collapsed)).toBe(false);
     });
 
-    it("uses checkVisibility when the browser provides it, and falls back when it does not", () => {
+    it("defers to checkVisibility for opacity and CSS visibility", () => {
         const el = make("<input>");
         (el as any).checkVisibility = () => false;
         expect(isVisible(el)).toBe(false);

@@ -92,4 +92,16 @@ export interface AddonMessage {
     submitStep?: SubmitStepInfo;
     // Sent only with a frame's own findMatchesResult. Never part of KeeState or broadcast.
     flowHint?: FlowHint;
+    // The popup's passkey removal (Action.RemovePasskey). mode "entry" moves a passkey-only entry to the
+    // recycle bin. The credential id is the passkey's id from the entry's summary.
+    removePasskey?: { entryUuid: string; dbFileName: string; credentialId: string; mode: "passkey" | "entry" };
+    // The background's answer to removePasskey. code is a PASSKEY_* code on failure.
+    removePasskeyResult?: { ok: boolean; code?: string };
+    // The background's answer to TakePasskeyUpgradeNotice: the notice of the last automatic upgrade, or null (F4).
+    passkeyUpgradeNotice?: { rpId: string; title: string; entryUuid: string; dbFileName: string; credentialId: string } | null;
+    // Sent with Action.PasskeyOffer to the top frame only (F3). available is the only value that crosses to the page.
+    passkeyOffer?: { available: boolean };
+    // ShowMatchesInPopup from a click on the Kee icon of a field whose autocomplete has the webauthn token (F3).
+    // Only such a click may open the passkey consent for a listening conditional request.
+    webauthnField?: boolean;
 }

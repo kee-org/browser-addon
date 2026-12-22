@@ -47,3 +47,22 @@ export class RequestLimiter {
         return (this.suppressedUntil.get(origin) ?? 0) > now;
     }
 }
+
+// Passkey signals (F6): at most SIGNALS_PER_RP_MAX per (origin, RP ID) in the window. Extra signals are dropped.
+export const SIGNALS_PER_RP_MAX = 10;
+export const SIGNALS_PER_RP_WINDOW_MS = 60000;
+
+export class SignalLimiter {
+    private times = new Map<string, number[]>();
+
+    // Records a signal when the pair is under its limit, and returns true. Returns false (recording nothing) otherwise.
+    allow(origin: string, rpId: string, now: number): boolean {
+        const key = `${origin} ${rpId}`;
+        const recent = pruned(this.times.get(key) ?? [], now, SIGNALS_PER_RP_WINDOW_MS);
+        const allowed = recent.length < SIGNALS_PER_RP_MAX;
+        if (allowed) recent.push(now);
+        if (recent.length > 0) this.times.set(key, recent);
+        else this.times.delete(key);
+        return allowed;
+    }
+}

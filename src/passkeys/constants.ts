@@ -24,6 +24,8 @@ export const DISPLAY_STRING_MAX_CHARS = 128;
 export const SCHEMA_STRING_MAX_CHARS = 512;
 export const HINT_DOC_ORIGIN_MAX_CHARS = 2048;
 export const GROUP_UUID_MAX_CHARS = 64;
+// Groups listed for the consent window's "Save to" choice (all creatable databases together).
+export const GROUP_LIST_MAX = 500;
 export const INDEX_MAX = 1023;
 export const CALL_ID_MAX = 0x7fffffff;
 
@@ -43,3 +45,8 @@ export const CBOR_MAX_INPUT_BYTES = 16 * 1024;
 // Tag of the one-time page-to-bridge handshake message (PASSKEYS_PLAN 7.2). Neutral on purpose: it must not
 // identify Kee to the page. Shared by the MAIN wrapper and the isolated bridge.
 export const HS_TAG = "wa-hs-1";
+
+// Passkey signals (F6, the WebAuthn Signal API): at most this many accepted credential ids per signal, and a
+// text member (name, displayName) of at most this many UTF-8 bytes. Both follow the server contract.
+export const SIGNAL_IDS_MAX = 256;
+export const SIGNAL_TEXT_MAX_BYTES = 256;

@@ -10,9 +10,7 @@ export default defineConfig({
     "__DEV__": isDev,
     // https://github.com/vitejs/vite/issues/9320
     // https://github.com/vitejs/vite/issues/9186
-    "process.env.NODE_ENV": JSON.stringify(isDev ? "development" : "production"),
-    // Only the test:e2e:build script sets VITE_KEE_E2E=1, which admits the mock event session (SI-26).
-    "__KEE_E2E_PASSKEY_EVENT_SESSION__": JSON.stringify(process.env.VITE_KEE_E2E === "1")
+    "process.env.NODE_ENV": JSON.stringify(isDev ? "development" : "production")
   },
   build: {
     // FF devtools never updates sources or deployed files after extension is reloaded

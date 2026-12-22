@@ -130,6 +130,18 @@
             :topmost="generatorOpenedByLaunch" :can-insert="generatorLaunch?.canInsert === true"
             :password-rules="generatorLaunch?.passwordRules" @dialog-closed="passwordGeneratorClosed"
             @copy-to-clipboard="copyToClipboard" />
+        <v-snackbar :model-value="!!removalNotice" :color="removalNotice?.ok ? 'success' : 'error'" timeout="8000"
+            location="top" @update:model-value="v => { if (!v) removalNotice = null; }">
+            {{ removalNotice ? $i18n(removalNotice.key) : "" }}
+        </v-snackbar>
+        <v-snackbar :model-value="!!upgradeNotice" color="success" :timeout="-1" closable multi-line location="bottom"
+            @update:model-value="v => { if (!v) upgradeNotice = null; }">
+            {{ upgradeNotice ? $i18n("passkey_upgrade_notice", [upgradeNotice.rpId, upgradeNotice.title]) : "" }}
+            <template #actions>
+                <v-btn variant="text" @click.stop.prevent="undoUpgradeNotice">{{ $i18n("passkey_upgrade_undo") }}</v-btn>
+                <v-btn variant="text" @click.stop.prevent="openUpgradeInApp">{{ $i18n("passkey_open_in_app") }}</v-btn>
+            </template>
+        </v-snackbar>
     </v-app>
 </template>
 
@@ -144,6 +156,8 @@ import SaveWhere from "./components/SaveWhere.vue";
 import PasswordGenerator from "../common/components/PasswordGenerator.vue";
 import { Port } from "../common/port";
 import { Action } from "../common/Action";
+import { removalNotice } from "./removePasskeyFlow";
+import { requestUpgradeNotice, undoUpgradeNotice as runUndoUpgradeNotice, upgradeNotice } from "./upgradeNoticeFlow";
 import { KeeLog } from "../common/Logger";
 import { createTabNearTarget, getTargetTab } from "./targetTab";
 import { SaveState } from "../common/SaveState";
@@ -182,7 +196,7 @@ export default {
     props: ["matchedEntries", "frameId", "generatorLaunch", "matchesLaunch"],
     setup() {
         const { updateSaveState, updateSaveEntryResult } = useStore();
-        return { updateSaveState, updateSaveEntryResult };
+        return { updateSaveState, updateSaveEntryResult, removalNotice, upgradeNotice };
     },
     data: function () {
         return {
@@ -300,6 +314,9 @@ export default {
         if (insertResultListener) Port.raw?.onMessage.removeListener(insertResultListener);
     },
     mounted: async function () {
+        // Asks once for the notice of the last automatic passkey upgrade (F4).
+        requestUpgradeNotice(m => Port.postMessage(m));
+
         // The background answers an Insert with its result (see Action.InsertGeneratedPassword).
         insertResultListener = (m: AddonMessage) => {
             if (m.insertResult) (this.$refs.generator as any)?.insertFinished(m.insertResult);
@@ -334,6 +351,15 @@ export default {
         this.updateSaveState(updatedSaveState);
     },
     methods: {
+        undoUpgradeNotice() {
+            void runUndoUpgradeNotice(m => Port.postMessage(m));
+        },
+        openUpgradeInApp() {
+            const notice = upgradeNotice.value;
+            if (!notice) return;
+            Port.postMessage({ loginEditor: { uuid: notice.entryUuid, DBfilename: notice.dbFileName } } as AddonMessage);
+            window.close();
+        },
         showOptions: () => {
             chrome.runtime.openOptionsPage();
             window.close();

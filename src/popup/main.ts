@@ -12,6 +12,8 @@ import { Action } from "../common/Action";
 import { deliverFindMatchesResult } from "./updateTarget";
 import { deliverSiteEntryDetails } from "./siteEntryDetails";
 import { deliverChangePasswordResult } from "./changePasswordFlow";
+import { deliverRemovePasskeyResult } from "./removePasskeyFlow";
+import { deliverUpgradeNotice } from "./upgradeNoticeFlow";
 import "../styles";
 import * as components from "vuetify/components";
 import * as directives from "vuetify/directives";
@@ -151,6 +153,16 @@ async function start() {
         // Answers the "Change password" button's lookup (see changePasswordFlow.ts).
         if (m.changePasswordResult) {
             deliverChangePasswordResult(JSON.parse(JSON.stringify(m.changePasswordResult)));
+        }
+
+        // Answers the passkey panel's "Remove passkey" request (see removePasskeyFlow.ts).
+        if (m.removePasskeyResult) {
+            deliverRemovePasskeyResult(JSON.parse(JSON.stringify(m.removePasskeyResult)));
+        }
+
+        // The notice of the last automatic passkey upgrade (F4), handed out once.
+        if (m.passkeyUpgradeNotice) {
+            deliverUpgradeNotice(JSON.parse(JSON.stringify(m.passkeyUpgradeNotice)));
         }
     });
 

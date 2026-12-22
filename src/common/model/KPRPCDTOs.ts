@@ -165,6 +165,8 @@ export class EntryDto2 {
     matchAccuracy: number;
     // matcherConfigs: EntryMatcherConfig[]; // not implemented yet - KPRPC_FEATURE_ENTRY_CLIENT_MATCHERS
     authenticationMethods: string[];
+    // The entry's passkey summary (F5). Output only, and absent when the entry has no live passkey.
+    passkey?: { rpId: string; userName: string; credentialId: string; siteUnknown: boolean };
     // ISO 8601 UTC (yyyy-MM-ddTHH:mm:ssZ). Absent when the entry does not expire. Output only.
     expiryTime?: string;
     // Output only (KPRPC_FEATURE_PASSWORD_LEAK_STATUS). true when the HIBP Offline Check plugin
@@ -182,6 +184,8 @@ export class LightEntryDto2 {
     usernameValue: string;
     icon: Icon;
     authenticationMethods: string[];
+    // The entry's passkey summary (F5). Output only, and absent when the entry has no live passkey.
+    passkey?: { rpId: string; userName: string; credentialId: string; siteUnknown: boolean };
     // ISO 8601 UTC (yyyy-MM-ddTHH:mm:ssZ). Absent when the entry does not expire. Output only.
     expiryTime?: string;
     // Output only (KPRPC_FEATURE_PASSWORD_LEAK_STATUS). true when the HIBP Offline Check plugin

@@ -11,6 +11,7 @@ import { Config } from "../common/config";
 import { configManager } from "../common/ConfigManager";
 import { MatchedField } from "./MatchedField";
 import { Field } from "../common/model/Field";
+import { KPRPC_FIELD_DEFAULT_NAME_AND_ID_EMPTY, serverAdvertises } from "../common/FeatureFlags";
 import { Entry } from "../common/model/Entry";
 import { httpsEntryOnHttpPage } from "../common/insecurePage";
 import { isEditable, shouldDeferInvisibleAutofill } from "./visibility";
@@ -1056,7 +1057,7 @@ export class FormFilling {
                 ).sessionFeatures;
                 const fieldMatchScoreConfig: FieldMatchScoreConfig = {
                     punishWrongIDAndName:
-                        features.indexOf("KPRPC_FIELD_DEFAULT_NAME_AND_ID_EMPTY") >= 0
+                        serverAdvertises(features, KPRPC_FIELD_DEFAULT_NAME_AND_ID_EMPTY)
                 };
                 const best = this.scoreEntryForForm(
                     matchResult.entries[i][v],
@@ -1460,7 +1461,7 @@ export class FormFilling {
                     ).sessionFeatures;
                     const scoreConfig: FieldMatchScoreConfig = {
                         punishWrongIDAndName:
-                            features.indexOf("KPRPC_FIELD_DEFAULT_NAME_AND_ID_EMPTY") >= 0
+                            serverAdvertises(features, KPRPC_FIELD_DEFAULT_NAME_AND_ID_EMPTY)
                     };
                     const stepFields = Entry.fieldsForStep(
                         matchingLogin,
@@ -2215,5 +2216,10 @@ export class FormFilling {
 
     public removeKeeIconFromAllFields() {
         this.keeFieldIcon.removeKeeIconFromAllFields();
+    }
+
+    // The background's sign-in offer for this page (conditional autofill). Only the top frame is told.
+    public setSignInOffer(available: boolean) {
+        this.keeFieldIcon.setSignInOffer(available);
     }
 }

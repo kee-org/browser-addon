@@ -95,4 +95,19 @@ describe("bridge call state (9.6)", () => {
         ]);
         expect(t.claim(2, 2)).toBe("refused");
     });
+
+    it("F3: a conditional call is never refused for time and its deadline never fires", () => {
+        const t = createCallTable();
+        expect(t.begin(1, 0, DEADLINE, true)).toBe(true);
+        expect(t.onDeadline(1)).toBe(false);
+        expect(t.claim(1, DEADLINE * 1000)).toBe("claimed");
+        expect(t.bgResult(1)).toBe(true);
+    });
+
+    it("F3: a conditional call waiting for longer than the deadline can still be aborted by MAIN", () => {
+        const t = createCallTable();
+        t.begin(2, 0, DEADLINE, true);
+        expect(t.onDeadline(2)).toBe(false);
+        expect(t.onMainAbort(2)).toBe("abort-waiting");
+    });
 });

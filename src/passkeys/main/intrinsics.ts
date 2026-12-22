@@ -2,6 +2,13 @@
 // captureIntrinsics before the page can run anything. Later code uses these references only, so changes a
 // page makes to Array.prototype, Promise, Reflect, JSON, the typed-array prototypes or the event APIs have
 // no effect on the wrapper. Pure apart from reading the realm object it is given.
+//
+// Residual (accepted, spec 12.1): the shared parsers the MAIN script also uses (optionsSchema.ts, base64url.ts)
+// call global built-ins such as Object.getPrototypeOf, Reflect.ownKeys and Number.isInteger at call time, not
+// these captured intrinsics. A page that changes those built-ins could therefore affect parsing in the MAIN world.
+// That is accepted: the bridge and the background validate every value again before anything is decided, so a
+// tampered parse can only cause a fall-through or a rejection that the page could already cause, not a forged
+// credential or a bypassed consent step. Do not rely on these captured intrinsics for anything that is not re-checked.
 
 type AnyFn = (...args: any[]) => any;
 
@@ -44,6 +51,12 @@ export interface Intrinsics {
     signalReason: (signal: unknown) => unknown;
     signalListen: (signal: object, listener: () => void) => void;
     signalUnlisten: (signal: object, listener: () => void) => void;
+    // F3: an internal AbortController for a conditional get. Its signal is handed to the native call.
+    newAbortController: () => { signal: object; abort: (reason?: unknown) => void };
+    // F3: the page's options object, read through a proxy in which only `signal` is replaced.
+    withSignal: (options: object, signal: object) => object;
+    // F3: attaches callbacks to a native promise with the captured Promise.prototype.then.
+    promiseThen: (promise: unknown, onFulfilled: (value: unknown) => void, onRejected: (reason: unknown) => void) => void;
 }
 
 export interface MessagePortLike {
@@ -101,11 +114,19 @@ export function captureIntrinsics(realm: Realm): Intrinsics | null {
     const setTimeoutFn = realm.setTimeout;
     const clearTimeoutFn = realm.clearTimeout;
     const sliceFn = realm.String?.prototype?.slice;
+    const abortCtor = realm.AbortController;
+    const abortMethod = methodOf(abortCtor?.prototype, "abort");
+    const abortSignalGetter = getterOf(abortCtor?.prototype, "signal");
+    const proxyCtor = realm.Proxy;
+    const reflectObj = realm.Reflect;
+    const reflectGet = reflectObj?.get;
+    const promiseThenFn = methodOf(realm.Promise?.prototype, "then");
     const required = [
         abByteLength, taBuffer, taByteOffset, taByteLength, dvBuffer, dvByteOffset, dvByteLength, wmGet, wmSet,
         getRandomValues, sliceFn, pmPost, pmStart, pmClose, etAdd, etRemove, signalAbortedGetter, signalReasonGetter,
         winPost, dateNow, setTimeoutFn, clearTimeoutFn, realm.Promise, realm.DOMException,
-        realm.MessageChannel, ArrayBufferCtor, Uint8ArrayCtor, weakMapCtor, realm.TypeError
+        realm.MessageChannel, ArrayBufferCtor, Uint8ArrayCtor, weakMapCtor, realm.TypeError,
+        abortCtor, abortMethod, abortSignalGetter, proxyCtor, reflectGet, promiseThenFn
     ];
     if (required.some(v => v === null || v === undefined)) return null;
     const cryptoObj = crypto;
@@ -162,6 +183,21 @@ export function captureIntrinsics(realm: Realm): Intrinsics | null {
         signalAborted: signal => apply(signalAbortedGetter as AnyFn, signal, []),
         signalReason: signal => apply(signalReasonGetter as AnyFn, signal, []),
         signalListen: (signal, listener) => { apply(etAdd as AnyFn, signal, ["abort", listener, { once: true }]); },
-        signalUnlisten: (signal, listener) => { apply(etRemove as AnyFn, signal, ["abort", listener]); }
+        signalUnlisten: (signal, listener) => { apply(etRemove as AnyFn, signal, ["abort", listener]); },
+        newAbortController: () => {
+            const controller = construct(abortCtor as AnyFn, []);
+            return {
+                signal: apply(abortSignalGetter as AnyFn, controller, []),
+                abort: reason => { apply(abortMethod as AnyFn, controller, [reason]); }
+            };
+        },
+        withSignal: (options, signal) => {
+            // Only the `get` trap is set, so every other property is read by the native call exactly as before.
+            const handler = {
+                get: (target: object, key: PropertyKey) => (key === "signal" ? signal : apply(reflectGet as AnyFn, reflectObj, [target, key]))
+            };
+            return construct(proxyCtor as AnyFn, [options, handler]);
+        },
+        promiseThen: (promise, onFulfilled, onRejected) => { apply(promiseThenFn as AnyFn, promise, [onFulfilled, onRejected]); }
     };
 }

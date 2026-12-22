@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRejectCode, passkeyErrorCodeOf, RejectCode } from "../../passkeys/errors";
+import { isRejectCode, passkeyErrorCodeOf, PasskeyErrorCode, RejectCode } from "../../passkeys/errors";
 
 describe("passkeyErrorCodeOf", () => {
     it("maps every documented server code, with or without a detail suffix", () => {
@@ -25,6 +25,17 @@ describe("passkeyErrorCodeOf", () => {
 
     it("bounds the work on very long messages", () => {
         expect(passkeyErrorCodeOf("PASSKEY_" + "A".repeat(1_000_000))).toBeNull();
+    });
+});
+
+describe("Option B: PasskeyErrorCode.SignatureInvalid", () => {
+    it("Option B: is the extension-local code PASSKEY_SIGNATURE_INVALID", () => {
+        expect(PasskeyErrorCode.SignatureInvalid).toBe("PASSKEY_SIGNATURE_INVALID");
+    });
+
+    it("Option B: a server message with that code is not accepted, so it maps to null (and so to PASSKEY_INTERNAL)", () => {
+        expect(passkeyErrorCodeOf("PASSKEY_SIGNATURE_INVALID")).toBeNull();
+        expect(passkeyErrorCodeOf("PASSKEY_SIGNATURE_INVALID: the signature did not verify")).toBeNull();
     });
 });
 

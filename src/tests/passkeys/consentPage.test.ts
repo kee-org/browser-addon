@@ -14,9 +14,11 @@ const dialogFiles = readdirSync(dialogsDir).filter(f => /passkeyConsent|KeePassk
 
 describe("consent window page (F-01, SI-9, SI-13)", () => {
     it("has the four planned source files", () => {
-        for (const f of ["passkeyConsent.html", "passkeyConsent.ts", "KeePasskeyConsent.vue", "sanitise.ts"]) {
+        for (const f of ["passkeyConsent.html", "passkeyConsent.ts", "KeePasskeyConsent.vue"]) {
             expect(existsSync(join(dialogsDir, f)), f).toBe(true);
         }
+        // The sanitiser is shared, so it lives in src/common and is not duplicated in the dialogs.
+        expect(existsSync(join(root, "src/common/displaySanitise.ts"))).toBe(true);
     });
 
     for (const file of dialogFiles) {

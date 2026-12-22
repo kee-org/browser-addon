@@ -32,7 +32,7 @@ It's set up for Visual Studio Code but it shouldn't be too hard to work out how 
 1. Preparing for release or Pull Request:
    1. `npm run tsc` to verify that no type errors have been introduced during recent development changes
    1. `npm run lint`
-   1. Every `build*` script ends with `npm run check:passkeys` (`scripts/checkPasskeyMainBundle.ts`). It fails the build if the page-world passkey bundle names Kee or uses extension APIs, or if the e2e-only passkey branch is in a non-e2e background bundle. `npm run test:e2e:build` sets `VITE_KEE_E2E=1` for that branch.
+   1. The release builds (`build`, `build:prod`, `build:beta`, `build-chrome:prod` and `build-chrome:beta`) also build the two passkey bundles (`vite.config.passkeysMain.ts` and `vite.config.passkeysBridge.ts`) and then run `npm run check:passkeys` (`scripts/checkPasskeyMainBundle.ts`). The check fails the build if the page-world passkey bundle names Kee or uses extension APIs.
 
 You may need to modify the vite config files or some of the build scripts if you add significant new sections to the WebExtension structure but it's unlikely and we can help you with that if necessary.
 
@@ -63,6 +63,7 @@ Our builds are created by GitHub Actions using the following configuration:
 1. manipulate package.json if you want to adjust version numbers
 1. For a Firefox release: `npm run build:prod && npm run pack:prod` (for stable releases) and/or `npm run build:beta && npm run pack:beta` (for beta releases) 
 1. For a Chromium release: `npm run build-chrome:prod && npm run pack-chrome:prod` (for stable releases) and/or `npm run build-chrome:beta && npm run pack-chrome:beta` (for beta releases) 
+1. The builds above include the passkey bundles and the `check:passkeys` guard, so a build fails if that guard fails. The passkey bundles are written to `extension/dist/passkeys/`.
 1. XPIs and ZIPs of each variant are put into the `dist` folder
 
 ## Repo/project structure
@@ -78,9 +79,9 @@ Our builds are created by GitHub Actions using the following configuration:
 * `src` 
    * `manifest.ts` Outputs a manifest.json file appropriate to the current build / development environment.
    * `assets` Static assets. These may be manipulated by the build process into a different format or excluded entirely from the final output but typically will just be included as is, into the extension/assets folder.
-   * `background` Extension's main background script / Service Worker.
+   * `background` Extension's main background script / Service Worker. `background/passkeys` holds the passkey manager, its consent flow, the passkey RPCs and the registration of the passkey content scripts.
    * `common` Modules that are used across multiple extension scopes (e.g. background, popup, content script, etc.) 
-   * `dialogs` Standalone dialogs within the extension context (e.g. for the Network Authentication window).
+   * `dialogs` Standalone dialogs within the extension context (e.g. for the Network Authentication window and the passkey consent window, `passkeyConsent.html`).
    * `install-notes` A Vue app that is shown after an extension installation has occurred.
    * `page` The content page script that gets injected to every web page that is not Kee Vault.
    * `passkeys` Passkey (WebAuthn) support. `passkeys/main` is the page-world wrapper for `navigator.credentials`, `passkeys/bridge` is its isolated-world relay (built to `dist/passkeys/`), and the shared pure modules sit directly in this folder. Built by `vite.config.passkeysMain.ts` and `vite.config.passkeysBridge.ts`.

@@ -36,7 +36,8 @@ export interface SignInFlow {
     sites: string[];
     startedAt: number;
     updatedAt: number;
-    entry?: FlowEntryRef & { origin: FlowEntryOrigin; site: string };
+    // `at` is when the entry was filled or chosen (F4 uses it to limit how long an upgrade may use the entry).
+    entry?: FlowEntryRef & { origin: FlowEntryOrigin; site: string; at?: number };
     username?: {
         value: string;
         origin: FlowUsernameOrigin;
@@ -145,7 +146,7 @@ export class SignInFlowTracker {
 
         // Kee's automatic fill must not displace the entry the user picked in this sign-in.
         if (flow.entry?.origin === "chosen" && origin === "filled") return;
-        flow.entry = { uuid: entry.uuid, dbFileName: entry.dbFileName, origin, site: key };
+        flow.entry = { uuid: entry.uuid, dbFileName: entry.dbFileName, origin, site: key, at: this.now() };
     }
 
     stepSubmitted(
@@ -231,6 +232,17 @@ export class SignInFlowTracker {
         if (!flow?.username || !sitesMatch(flow.username.site, key)) return undefined;
         const { value, step, site, locator } = flow.username;
         return { value, step, site, ...(locator && { locator }) };
+    }
+
+    // The entry Kee filled (or the user chose) in this tab's sign-in, if it was recorded within `withinMs` and its site
+    // is the frame's site. Automatic upgrades (F4) read it; the record is not changed. Undefined when there is none.
+    filledEntryFor(tabId: number, frameUrl: string, withinMs: number): FlowEntryRef | undefined {
+        const key = siteKey(frameUrl);
+        if (!key) return undefined;
+        const entry = this.freshFlow(tabId)?.entry;
+        if (!entry || typeof entry.at !== "number") return undefined;
+        if (this.now() - entry.at > withinMs || !sitesMatch(entry.site, key)) return undefined;
+        return { uuid: entry.uuid, dbFileName: entry.dbFileName };
     }
 
     completed(tabId: number): void {

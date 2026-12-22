@@ -1,4 +1,4 @@
-import { Config } from "../common/config";
+import { Config, SiteConfigIndex } from "../common/config";
 import { configManager } from "../common/ConfigManager";
 import { KeeLog } from "../common/Logger";
 import { SessionType } from "../common/SessionType";
@@ -13,6 +13,56 @@ type RemoteConfig = { settings: Partial<Config>; version: number };
 // counts as a settings change. vaultId names the vault (see jsonrpcClient.getAllDatabases); settings has only the keys
 // we sync, as JSON produces them.
 export type SettingsSyncBase = { vaultId: string; version: number; settings: Partial<Config> };
+
+// Site config keys that are local decisions and never leave this browser (PASSKEYS_PLAN 15.4).
+const LOCAL_ONLY_SITE_FLAGS = ["passkeysDisabled"] as const;
+// Passkey decisions of this browser only (PASSKEYS_PLAN 15.4, PASSKEYS_V2 4.4). Never sent to Kee Vault, and a remote
+// config never sets them here.
+const LOCAL_ONLY_SETTINGS = ["passkeysEnabled", "passkeysAutoUpgrade"] as const;
+const SITE_LOOKUP_KEYS = [
+    "domainRegex",
+    "domainExact",
+    "domainPrefix",
+    "hostRegex",
+    "hostExact",
+    "hostPrefix",
+    "pageRegex",
+    "pageExact",
+    "pagePrefix"
+] as const;
+
+// Copy of the site config without the local-only flags, for sending to Kee Vault.
+function stripLocalSiteFlags(siteConfig: SiteConfigIndex): SiteConfigIndex {
+    const copy: SiteConfigIndex = JSON.parse(JSON.stringify(siteConfig ?? {}));
+    for (const key of SITE_LOOKUP_KEYS) {
+        const lookup = copy[key];
+        if (!lookup) continue;
+        for (const node of Object.values(lookup)) {
+            for (const flag of LOCAL_ONLY_SITE_FLAGS) {
+                if (node?.config) delete node.config[flag];
+            }
+        }
+    }
+    return copy;
+}
+
+// Puts this browser's local-only site flags back onto a site config received from Kee Vault,
+// so a remote update never clears them.
+function restoreLocalSiteFlags(remote: SiteConfigIndex, local: SiteConfigIndex) {
+    if (!remote || !local) return;
+    for (const key of SITE_LOOKUP_KEYS) {
+        const remoteLookup = remote[key];
+        const localLookup = local[key];
+        if (!remoteLookup || !localLookup) continue;
+        for (const [name, node] of Object.entries(remoteLookup)) {
+            const localConfig = localLookup[name]?.config;
+            if (!node?.config || !localConfig) continue;
+            for (const flag of LOCAL_ONLY_SITE_FLAGS) {
+                if (localConfig[flag] !== undefined) node.config[flag] = localConfig[flag];
+            }
+        }
+    }
+}
 
 // Other items will not be synced remotely. This minimises risk when one addon instance is upgraded before another
 // because we may need to perform type checks and/or coercion between stored values and those running in the new
@@ -32,7 +82,7 @@ function syncableSettingsOf(settings: Config) {
         rememberMRUGroup: settings.rememberMRUGroup,
         saveFavicons: settings.saveFavicons,
         searchAllOpenDBs: settings.searchAllOpenDBs,
-        siteConfig: settings.siteConfig,
+        siteConfig: stripLocalSiteFlags(settings.siteConfig),
         autoSubmitNetworkAuthWithSingleMatch: settings.autoSubmitNetworkAuthWithSingleMatch,
         notificationCountGeneric: settings.notificationCountGeneric,
         notificationCountSavePassword: settings.notificationCountSavePassword,
@@ -52,12 +102,13 @@ function toSyncableConfig(settings: Config): RemoteConfig {
     return JSON.parse(JSON.stringify({ settings: syncableSettingsOf(settings), version: settings.version }));
 }
 
-// The keys we sync, from settings that came from JSON
+// The keys we sync, from settings that came from JSON, without the local-only site flags
 function pickSynced(settings: Partial<Config>): Partial<Config> {
     const picked: Partial<Config> = {};
     for (const key of SYNCED_KEYS) {
         if (settings?.[key] !== undefined) picked[key] = settings[key];
     }
+    if (picked.siteConfig) picked.siteConfig = stripLocalSiteFlags(picked.siteConfig);
     return JSON.parse(JSON.stringify(picked));
 }
 
@@ -180,6 +231,11 @@ class ConfigSyncManager {
         if (!vaultId) return;
 
         const remote: Partial<Config> = JSON.parse(JSON.stringify(config.settings));
+        // The local-only flags never leave this browser, so the vault's copy should have none. Its sites are compared
+        // with ours without them.
+        if (remote.siteConfig) remote.siteConfig = stripLocalSiteFlags(remote.siteConfig);
+        // A remote config never sets this browser's own passkey decisions
+        for (const key of LOCAL_ONLY_SETTINGS) delete remote[key];
         let settings = remote;
         let keptLocal = false;
         // Without a base for this vault at this version, the vault's settings win, as they always have
@@ -201,6 +257,8 @@ class ConfigSyncManager {
         }
         this.persistBase({ vaultId, version: config.version, settings: pickSynced(remote) });
 
+        // Every site kept, including one added here while out of sync, keeps this browser's local-only flags
+        if (settings.siteConfig) restoreLocalSiteFlags(settings.siteConfig, configManager.current?.siteConfig);
         const saved = configManager.setASAP(settings);
         // lastKnownSynced still holds the vault's settings, so the values kept from here are seen as differences
         if (keptLocal) this.sendAfterRefresh(saved);

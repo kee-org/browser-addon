@@ -46,7 +46,10 @@ export const enum PasskeyErrorCode {
     StorageFailed = "PASSKEY_STORAGE_FAILED",
     Replay = "PASSKEY_REPLAY",
     DbLocked = "PASSKEY_DB_LOCKED",
-    Internal = "PASSKEY_INTERNAL"
+    Internal = "PASSKEY_INTERNAL",
+    // Extension-local: the extension's own check of a server reply failed. It is never accepted from a
+    // server (it is not in PASSKEY_ERROR_CODES), so a server sending this text maps to Internal.
+    SignatureInvalid = "PASSKEY_SIGNATURE_INVALID"
 }
 
 const PASSKEY_ERROR_CODES: readonly string[] = [

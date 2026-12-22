@@ -62,3 +62,9 @@ globalThis.chrome = {
         getUILanguage: vi.fn(() => "en-US")
     }
 };
+
+// jsdom has no Element.checkVisibility, and Kee's supported browsers all have it. Treat every element
+// as passing that check unless a test overrides it on the element (see tests/visibility.test.ts).
+if (typeof Element !== "undefined" && typeof Element.prototype.checkVisibility !== "function") {
+    Element.prototype.checkVisibility = () => true;
+}

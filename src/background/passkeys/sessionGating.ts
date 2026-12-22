@@ -1,30 +1,31 @@
-// Which session managers may serve passkey RPCs (PASSKEYS_PLAN SI-26, 15.2, F-10). Pure apart from the
-// compile-time define, which Vite replaces with a boolean. It is undefined under Vitest, so it reads false.
+// Which session managers may serve passkey RPCs (PASSKEYS_PLAN C1, SI-26, 15.2, F-10). Pure: no `kee` import,
+// so the rule can be unit-tested. The caller passes the session's role and the Kee Vault port's sender URL.
 
 import { FeatureFlags } from "../../common/FeatureFlags";
+import { KEE_VAULT_ORIGINS } from "../../common/vaultUrls";
 
-// Marker for the e2e-only branch. The bundle guard (13.5) checks that this text is absent from prod and beta
-// background bundles, which it is because the branch is removed when the define is false.
-export function passkeyE2eMarker(name: string): boolean {
-    return name.length > 0;
-}
+// "websocket" is KeePassRPC or the Kee Vault 2 desktop app. "event" is the Kee Vault web page session.
+export type PasskeySessionRole = "websocket" | "event";
 
-// True only in the bundle made by `npm run test:e2e:build` (VITE_KEE_E2E=1). Production and beta builds
-// define it as false, so event sessions are never admitted there.
-export function e2eEventSessionAdmitted(): boolean {
-    if (typeof __KEE_E2E_PASSKEY_EVENT_SESSION__ !== "undefined" && __KEE_E2E_PASSKEY_EVENT_SESSION__) {
-        return passkeyE2eMarker("E2E_PASSKEY_EVENT_SESSION_ENABLED");
+// True when the URL parses and its origin (scheme, host and port) is exactly one of the Kee Vault origins.
+export function isKeeVaultOrigin(url: string | undefined): boolean {
+    if (!url) return false;
+    try {
+        return KEE_VAULT_ORIGINS.includes(new URL(url).origin);
+    } catch {
+        return false;
     }
-    return false;
 }
 
-// A session is admitted when it is the WebSocket session (or an event session in an e2e build) and it
-// advertises the passkey feature and DTO v2 R2. Sessions are identified by their role, never by file name.
+// A session is admitted when it advertises the passkey feature and DTO v2 R2, and either it is the WebSocket
+// session, or it is an event session whose Kee Vault port was opened from a Kee Vault origin. Sessions are
+// identified by their role, never by file name.
 export function passkeySessionAdmitted(
     features: string[],
-    isWebsocketSession: boolean,
-    eventSessionsAllowed: boolean
+    role: PasskeySessionRole,
+    vaultPortUrl: string | undefined
 ): boolean {
-    if (!isWebsocketSession && !eventSessionsAllowed) return false;
-    return FeatureFlags.serverSupportsPasskeys(features);
+    if (!FeatureFlags.serverSupportsPasskeys(features)) return false;
+    if (role === "websocket") return true;
+    return isKeeVaultOrigin(vaultPortUrl);
 }

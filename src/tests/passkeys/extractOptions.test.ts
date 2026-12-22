@@ -22,6 +22,12 @@ const get = (publicKey: Record<string, unknown> = {}, extra: Record<string, unkn
 });
 
 describe("extractCreate", () => {
+    it("F4: mediation conditional is kept; absent and other values read as null (a modal create is unchanged)", () => {
+        expect(extractCreate(I, create({}, { mediation: "conditional" }))?.options.mediation).toBe("conditional");
+        expect(extractCreate(I, create())?.options.mediation).toBeNull();
+        expect(extractCreate(I, create({}, { mediation: "silent" }))?.options.mediation).toBeNull();
+    });
+
     it("copies a typical request into the plain shape", () => {
         const result = extractCreate(I, create({ timeout: 60000, attestation: "none", authenticatorSelection: { residentKey: "required", authenticatorAttachment: "platform" }, extensions: { credProps: true } }));
         expect(result).not.toBeNull();
@@ -42,7 +48,8 @@ describe("extractCreate", () => {
             userVerification: null,
             credProps: true,
             unsupportedExtensions: false,
-            hasSignal: false
+            hasSignal: false,
+            mediation: null
         });
         expect(result!.signal).toBeNull();
     });
@@ -135,6 +142,17 @@ describe("extractCreate", () => {
         expect(extractCreate(I, create({ excludeCredentials: new Array(65).fill({ id: bytes(1) }) }))).toBeNull();
     });
 
+    it("12.2: a list over the cap falls through and is never truncated to the cap", () => {
+        // 64 entries are the cap and are copied in full; 65 must not be cut down to the first 64.
+        const atCap = extractCreate(I, create({ excludeCredentials: new Array(64).fill({ id: filled(16) }) }));
+        expect(atCap?.options.excludeIds).toHaveLength(64);
+        expect(extractCreate(I, create({ excludeCredentials: new Array(65).fill({ id: filled(16) }) }))).toBeNull();
+        // Algs cap is 16: a 17th entry falls through, the first 16 are not kept.
+        const algs = Array.from({ length: 17 }, (_, i) => ({ type: "public-key", alg: -7 - i }));
+        expect(extractCreate(I, create({ pubKeyCredParams: algs }))).toBeNull();
+        expect(extractGet(I, get({ allowCredentials: new Array(65).fill({ id: filled(16) }) }))).toBeNull();
+    });
+
     it("truncates display strings to 128 characters", () => {
         const long = "n".repeat(200);
         const result = extractCreate(I, create({ rp: { id: "example.com", name: long } }));
@@ -209,8 +227,8 @@ describe("extractGet", () => {
         });
     });
 
-    it("falls through on mediation conditional or silent, and on unknown mediation values", () => {
-        expect(extractGet(I, get({}, { mediation: "conditional" }))).toBeNull();
+    it("F3: parses mediation conditional; falls through on silent and on unknown mediation values", () => {
+        expect(extractGet(I, get({}, { mediation: "conditional" }))?.options.mediation).toBe("conditional");
         expect(extractGet(I, get({}, { mediation: "silent" }))).toBeNull();
         expect(extractGet(I, get({}, { mediation: "sometimes" }))).toBeNull();
     });

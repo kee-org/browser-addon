@@ -207,6 +207,10 @@
     "message": "Show icons in input fields",
     "description": "This checkbox option allows the user to say whether Kee should show its icon inside login fields that have matching entries. Clicking the icon opens Kee's popup to choose an entry; the toolbar button does the same."
   },
+  "field_icon_offer_tooltip": {
+    "message": "Kee can sign you in with a passkey here. Click the Kee icon to choose one.",
+    "description": "Tooltip on a sign-in field whose page asks for a passkey (WebAuthn autofill). Shown when Kee has a passkey for the site and the field's Kee icon is shown. Clicking the icon opens the passkey consent window."
+  },
   "pref_keePassDBToOpen_label": {
     "message": "When opening or logging in to KeePass, use this database file",
     "description": ""
@@ -1197,6 +1201,10 @@
     "message": "$1. Change it on the website and anywhere else you use it.",
     "description": "Sentence shown in an expanded entry under its title when its password was found in a data breach. $1 is the warning sentence (password_leaked_warning or one of its count variants)."
   },
+  "entry_passkey_chip": {
+    "message": "Passkey",
+    "description": "Chip on an entry in the popup search that holds only a passkey, so Kee never fills it."
+  },
   "expiry_chip_expired": {
     "message": "Expired",
     "description": "Chip on an entry whose expiry date has passed."
@@ -1385,6 +1393,34 @@
     "message": "The passkey will be saved in $1.",
     "description": "Shown when there is one database to save into. $1 is the database name."
   },
+  "passkey_consent_save_to": {
+    "message": "Save to",
+    "description": "Label of the group of choices for where a new passkey is saved: a new entry or an existing one."
+  },
+  "passkey_consent_new_entry": {
+    "message": "New entry",
+    "description": "Choice in the passkey consent window to save the passkey in a new entry."
+  },
+  "passkey_consent_existing_entry": {
+    "message": "Add to an existing entry",
+    "description": "Choice in the passkey consent window to add the passkey to an entry that already exists. Shown only when such entries are listed."
+  },
+  "passkey_consent_existing_list": {
+    "message": "Entry to add the passkey to",
+    "description": "Label of the list of existing entries, from which one is chosen to receive the passkey."
+  },
+  "passkey_consent_existing_title_user": {
+    "message": "$1 - $2",
+    "description": "One existing entry in the list. $1 is the entry title and $2 is its username."
+  },
+  "passkey_consent_database": {
+    "message": "Database",
+    "description": "Label of the menu for choosing the database that a new passkey entry is saved in."
+  },
+  "passkey_consent_group": {
+    "message": "Group",
+    "description": "Label of the menu for choosing the group inside the database where a new passkey entry is saved."
+  },
   "passkey_consent_get_prompt": {
     "message": "Choose the account to sign in with.",
     "description": "Prompt above the list of passkeys when signing in."
@@ -1412,6 +1448,10 @@
   "passkey_consent_use_browser": {
     "message": "Use browser or another device",
     "description": "Button that hands the request to the browser's own passkey dialog."
+  },
+  "passkey_consent_show_passwords": {
+    "message": "Show passwords",
+    "description": "Button in the passkey consent window (opened from a sign-in field) that closes it and shows the password entries for the field instead."
   },
   "passkey_consent_ok": {
     "message": "OK",
@@ -1445,6 +1485,10 @@
     "message": "Kee could not complete this request.",
     "description": "Generic error shown in the passkey consent window. No server detail is shown."
   },
+  "passkey_consent_error_signature": {
+    "message": "Kee checked the passkey's reply and it was not valid, so nothing was sent to the site. The passkey stored in your vault may be damaged.",
+    "description": "Shown in the passkey consent window when Kee's own check of the passkey's signature fails. Nothing reached the site. The passkey itself may be damaged in the vault. Keep the meaning: the site got nothing, and the stored passkey may be at fault."
+  },
   "passkey_notify_possible_save_title": {
     "message": "Passkey may have been saved",
     "description": "Title of a notification shown after a passkey save could not be confirmed."
@@ -1461,12 +1505,112 @@
     "message": "Kee can create and sign in with passkeys stored in your KeePass database. This needs a version of KeePassRPC that supports passkeys. Passkeys are off until you turn this on.",
     "description": "Explanation under the passkeys setting."
   },
-  "pref_passkeysUnavailable_desc": {
-    "message": "Passkeys are not available in this browser version.",
-    "description": "Shown in settings when the browser cannot register the passkey scripts."
+  "pref_passkeysEnabled_desc2": {
+    "message": "Kee can create and sign in with passkeys stored in your KeePass database. This needs KeePassRPC 2.2.0 or later, or a Kee Vault 2 release that supports passkeys. Passkeys are off until you turn this on.",
+    "description": "Explanation under the passkeys setting, naming the minimum KeePassRPC and Kee Vault versions."
   },
   "pref_passkeysReload_desc": {
     "message": "Reload open tabs after changing this setting.",
     "description": "Note under the passkeys setting."
+  },
+  "pref_passkeysAutoUpgrade_label": {
+    "message": "Let sites add passkeys to my logins automatically",
+    "description": "Label of the setting that lets a site add a passkey to the entry Kee just filled, without asking."
+  },
+  "pref_passkeysAutoUpgrade_desc": {
+    "message": "After Kee fills a login on a site, that site can add a passkey to the same entry without asking you. Kee then shows a notification, and the popup offers to undo it. Off until you turn it on. It needs \"Use Kee for passkeys\" and the setting that remembers the account across sign-in steps.",
+    "description": "Explanation under the automatic passkey upgrade setting."
+  },
+  "passkey_upgrade_notify_title": {
+    "message": "Kee added a passkey",
+    "description": "Title of the notification shown after Kee added a passkey to an existing entry."
+  },
+  "passkey_upgrade_notify_message": {
+    "message": "Kee added a passkey for $1 to '$2'.",
+    "description": "Body of that notification. $1 is the site's domain, $2 is the title of the entry."
+  },
+  "passkey_upgrade_notice": {
+    "message": "Kee added a passkey for $1 to '$2'.",
+    "description": "Popup notice after an automatic passkey upgrade. $1 is the site's domain, $2 is the title of the entry."
+  },
+  "passkey_upgrade_undo": {
+    "message": "Undo",
+    "description": "Button that removes the passkey Kee added automatically. The password is kept."
+  },
+  "passkey_panel_title": {
+    "message": "Passkey",
+    "description": "Heading of the passkey panel in an entry's details in the popup."
+  },
+  "passkey_panel_site": {
+    "message": "Site",
+    "description": "Label for the site (RP ID) of a passkey in the popup."
+  },
+  "passkey_panel_user": {
+    "message": "Passkey user name",
+    "description": "Label for the user name stored with a passkey in the popup."
+  },
+  "passkey_panel_database": {
+    "message": "Database",
+    "description": "Label for the database that holds an entry with a passkey."
+  },
+  "passkey_site_unknown": {
+    "message": "The site says this passkey no longer exists. You can restore it in KeePass or Kee Vault.",
+    "description": "Shown when the site no longer recognises the passkey stored in Kee."
+  },
+  "passkey_open_in_app": {
+    "message": "Open in KeePass/Kee Vault",
+    "description": "Button that opens the entry in KeePass or Kee Vault to edit it there."
+  },
+  "passkey_remove_button": {
+    "message": "Remove passkey",
+    "description": "Button that removes the passkey from an entry. Also the confirm button."
+  },
+  "passkey_remove_title": {
+    "message": "Remove this passkey?",
+    "description": "Title of the confirmation before a passkey is removed."
+  },
+  "passkey_remove_text": {
+    "message": "The passkey is removed from this entry. The password is kept. The site still has the public key until you remove the passkey there too.",
+    "description": "Explains what removing a passkey from an entry that also has a password does."
+  },
+  "passkey_remove_only_text": {
+    "message": "This entry holds only this passkey. Remove the passkey and keep the entry, or move the entry to the recycle bin.",
+    "description": "Explains the two choices for an entry that holds only a passkey."
+  },
+  "passkey_remove_cancel": {
+    "message": "Cancel",
+    "description": "Button that cancels removing a passkey."
+  },
+  "passkey_recycle_button": {
+    "message": "Move entry to recycle bin",
+    "description": "Button that moves a passkey-only entry to the recycle bin in KeePass."
+  },
+  "passkey_removed": {
+    "message": "The passkey was removed.",
+    "description": "Shown after a passkey was removed from an entry."
+  },
+  "passkey_moved_to_recycle_bin": {
+    "message": "The entry was moved to the recycle bin.",
+    "description": "Shown after a passkey-only entry was moved to the recycle bin."
+  },
+  "passkey_remove_error_generic": {
+    "message": "The passkey could not be removed.",
+    "description": "Shown when removing a passkey fails for a reason without its own message."
+  },
+  "passkey_remove_error_locked": {
+    "message": "The database is locked. Unlock it and try again.",
+    "description": "Shown when removing a passkey fails because the database is locked."
+  },
+  "passkey_remove_error_read_only": {
+    "message": "The database is read-only, so the passkey cannot be removed.",
+    "description": "Shown when removing a passkey fails because the database cannot be written."
+  },
+  "passkey_remove_error_recycle_off": {
+    "message": "The recycle bin is turned off in KeePass, so the entry cannot be moved there.",
+    "description": "Shown when a passkey-only entry cannot be moved to the recycle bin because it is turned off."
+  },
+  "passkey_remove_error_not_found": {
+    "message": "The passkey was not found. It may already have been removed.",
+    "description": "Shown when the passkey to remove is no longer in the database."
   }
 }

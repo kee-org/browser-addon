@@ -59,10 +59,20 @@ describe("passkey MAIN and bridge isolation", () => {
         });
     }
 
-    it("the page, page state and store have no passkey references", () => {
+    // The one passkey reference the page may have (F3): the background's offer, which carries a single boolean
+    // (Action.PasskeyOffer and the passkeyOffer field). Nothing else about a credential reaches the page.
+    const OFFER_REFERENCES = /Action\.PasskeyOffer|m\.passkeyOffer/g;
+
+    it("the page, page state and store have no passkey references, except the sign-in offer boolean (F3)", () => {
         const targets = [...filesUnder(join(srcRoot, "page")), join(srcRoot, "background/pageState.ts"), ...filesUnder(join(srcRoot, "store"))];
         for (const file of targets) {
-            expect(readFileSync(file, "utf8"), file).not.toMatch(/passkey/i);
+            expect(readFileSync(file, "utf8").replace(OFFER_REFERENCES, ""), file).not.toMatch(/passkey/i);
         }
+    });
+
+    it("the page reads only the offer's boolean from the background (F3, SI-13)", () => {
+        const page = readFileSync(join(srcRoot, "page/page.ts"), "utf8");
+        expect(page).toContain("m.passkeyOffer.available === true");
+        expect(page.match(/passkeyOffer/g)).toHaveLength(2);
     });
 });

@@ -103,6 +103,32 @@ describe("wrapper installation", () => {
     });
 });
 
+describe("13.4 world self-check", () => {
+    it("bails out in an isolated-world realm where browser.runtime.id exists (Firefox namespace)", () => {
+        const { realm, proto } = makeRealm({ handshake: "silent" });
+        realm.browser = { runtime: { id: "abc" } };
+        const before = proto.create;
+        expect(inIsolatedWorld(realm)).toBe(true);
+        expect(installWrapper(realm)).toBe(false);
+        expect(proto.create).toBe(before);
+    });
+
+    it("bails out when window.wrappedJSObject exists (Firefox content-script sandbox)", () => {
+        const { realm, proto } = makeRealm({ handshake: "silent" });
+        realm.window.wrappedJSObject = {};
+        const before = proto.get;
+        expect(inIsolatedWorld(realm)).toBe(true);
+        expect(installWrapper(realm)).toBe(false);
+        expect(proto.get).toBe(before);
+    });
+
+    it("does not treat a chrome object without a runtime id as an isolated world", () => {
+        const { realm } = makeRealm({ handshake: "silent" });
+        realm.chrome = { runtime: {} };
+        expect(inIsolatedWorld(realm)).toBe(false);
+    });
+});
+
 describe("fall-through", () => {
     it("with no bridge (no ack), the native create runs synchronously with the same receiver and arguments", () => {
         const { realm, nativeCalls, container, proto } = makeRealm({ handshake: "silent" });

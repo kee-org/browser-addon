@@ -14,6 +14,7 @@ import {
 } from "./vaultModel";
 import { applyWrite, parseV1Write, parseV2Write, WireError } from "./writeRules";
 import { generateFromProfile, parseProfileCall } from "./passwordProfile";
+import { PasskeyModel } from "./passkeyModel";
 import { defaultVault } from "./fixtures";
 
 // The mock Kee Vault web app. It answers the event session (see CLAUDE.md, "Kee Vault event
@@ -46,6 +47,18 @@ export const FEATURE_DTO_V2_R2 = "KPRPC_FEATURE_DTO_V2_R2";
 export const FEATURE_CUSTOM_PASSWORD_PROFILE = "KPRPC_FEATURE_CUSTOM_PASSWORD_PROFILE";
 // Server-advertised: AddEntry/UpdateEntry accept expiryTime (see writeRules.ts). Not offered by the client.
 export const FEATURE_ENTRY_EXPIRY_WRITE = "KPRPC_FEATURE_ENTRY_EXPIRY_WRITE";
+// Server-advertised: the passkey methods (passkeyModel.ts). Advertised only by tests that ask for it, so
+// every other test sees a server without passkeys.
+export const FEATURE_PASSKEYS = "KPRPC_FEATURE_PASSKEYS";
+
+const PASSKEY_METHODS = new Set([
+    "FindPasskeys",
+    "CreatePasskey",
+    "GetPasskeyAssertion",
+    "GetPasskeyCapabilities",
+    "RemovePasskey",
+    "SignalPasskeys"
+]);
 
 const V2_METHODS = new Set([
     "AllDatabasesAndIcons",
@@ -104,6 +117,8 @@ export class KeeVaultMock {
     settingsKnown = true;
     unexpected: UnexpectedCall[] = [];
     protocolEvents: ProtocolEvent[] = [];
+    // The passkey methods and their switches (no open database, delay, canCreate, corrupt next reply).
+    readonly passkeys = new PasskeyModel();
 
     private server: Server | null = null;
     private sseClients = new Set<ServerResponse>();
@@ -149,6 +164,7 @@ export class KeeVaultMock {
         this.calls = [];
         this.unexpected = [];
         this.protocolEvents = [];
+        this.passkeys.reset();
     }
 
     // Methods called so far, in call order.
@@ -184,7 +200,7 @@ export class KeeVaultMock {
     }
 
     // Exposed for tests that want to exercise the RPC layer directly (no browser).
-    handleRpc(raw: string): string | null {
+    async handleRpc(raw: string): Promise<string | null> {
         let req: { id?: number | string | null; method?: string; params?: unknown };
         try {
             req = JSON.parse(raw);
@@ -192,6 +208,10 @@ export class KeeVaultMock {
             return JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
         }
         const method = String(req.method);
+        // A slow server: FindPasskeys holds its reply (the extension must then fall through, see passkeyModel.ts).
+        if (method === "FindPasskeys" && this.passkeys.findDelayMs > 0) {
+            await new Promise(resolve => setTimeout(resolve, this.passkeys.findDelayMs));
+        }
         const outcome = this.dispatch(method, req.params ?? null);
         this.calls.push({ id: req.id ?? null, method, params: req.params ?? null });
         if (req.id === undefined) return null;
@@ -204,6 +224,9 @@ export class KeeVaultMock {
     private dispatch(method: string, params: unknown): RpcSuccess | RpcFailure {
         if (V2_METHODS.has(method) && !this.features.includes(FEATURE_DTO_V2_R2)) {
             return this.reject(method, `requires ${FEATURE_DTO_V2_R2} to be advertised`);
+        }
+        if (PASSKEY_METHODS.has(method) && !this.features.includes(FEATURE_PASSKEYS)) {
+            return this.reject(method, `requires ${FEATURE_PASSKEYS} to be advertised`);
         }
         if (BACKUP_ON_USE_METHODS.has(method) && !this.features.includes(FEATURE_DTO_V2_R2)) {
             return this.reject(method, `requires ${FEATURE_DTO_V2_R2} to be advertised`);
@@ -281,6 +304,15 @@ export class KeeVaultMock {
                     return this.reject(method, "BackupGeneratedPassword takes a non-empty password and a url");
                 }
                 return { result: null };
+            case "FindPasskeys":
+            case "CreatePasskey":
+            case "GetPasskeyAssertion":
+                return this.passkeyCall(method, p[0]);
+            case "GetPasskeyCapabilities":
+                return this.passkeyCall(method, null);
+            case "RemovePasskey":
+            case "SignalPasskeys":
+                return this.passkeyCall(method, p[0]);
             case "UpdateAddonSettings":
                 // Kee Vault 2 refuses it while locked. Kee must not send it then, so it is reported as unexpected.
                 if (this.locked) return this.reject(method, "No database is open.");
@@ -297,6 +329,14 @@ export class KeeVaultMock {
             default:
                 return this.reject(method, "method not implemented by the mock");
         }
+    }
+
+    private passkeyCall(method: string, request: unknown): RpcSuccess | RpcFailure {
+        const reply = this.passkeys.call(method, request, this.databases, Date.now());
+        if ("error" in reply) return reply;
+        // KeePass saves the database before it answers a create, and KeePassRPC reports that save (signal 8).
+        if (method === "CreatePasskey") this.signal(8);
+        return { result: reply.result };
     }
 
     private reject(method: string, reason: string): RpcFailure {
@@ -374,9 +414,10 @@ export class KeeVaultMock {
         if (req.method === "GET" && path === "/events") return this.openEventStream(res);
         if (req.method === "POST" && path === "/rpc") {
             return readBody(req, body => {
-                const response = this.handleRpc(body);
-                res.writeHead(response === null ? 204 : 200, { "Content-Type": "application/json" });
-                res.end(response ?? undefined);
+                void this.handleRpc(body).then(response => {
+                    res.writeHead(response === null ? 204 : 200, { "Content-Type": "application/json" });
+                    res.end(response ?? undefined);
+                });
             });
         }
         if (req.method === "POST" && path === "/event") {
@@ -424,6 +465,8 @@ export class KeeVaultMock {
     var FEATURES = ${features};
     var toPageEvent = null;
     var pingTimer = null;
+    // Set when the page is being left (see the pagehide listener below).
+    var unloading = false;
 
     function post(path, body) {
         fetch(path, { method: "POST", body: JSON.stringify(body) }).catch(function () { });
@@ -441,14 +484,20 @@ export class KeeVaultMock {
                 .then(function (r) { return r.text(); })
                 .then(function (response) { if (response) sendToExtension(response); })
                 .catch(function (err) {
-                    // A request cut off because the harness is replacing this page (see
-                    // E2ESession.openVaultPage) is not a protocol error
-                    if (!window.__keeMockLeaving) post("/event", { protocol: "RelayError", message: String(err), method: parsed.method });
+                    // A fetch that is still in flight when the page is left is aborted by the browser. That is not a
+                    // relay failure: the harness navigated the page while the extension had a request open (for
+                    // example a re-search after a setting changed). E2ESession.openVaultPage sets __keeMockLeaving
+                    // just before it navigates; pagehide covers any other way of leaving. Other failures are reported.
+                    if (unloading || window.__keeMockLeaving) return;
+                    post("/event", { protocol: "RelayError", message: String(err), method: parsed.method, id: parsed.id });
                 });
         } else if (parsed && parsed.protocol === "Error") {
             post("/event", parsed);
         }
     }
+
+    window.addEventListener("pagehide", function () { unloading = true; });
+    window.addEventListener("pageshow", function () { unloading = false; });
 
     function onToPage(e) {
         if (typeof e.detail === "string") relay(e.detail);

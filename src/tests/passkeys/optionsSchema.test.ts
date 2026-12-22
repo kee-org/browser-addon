@@ -19,7 +19,8 @@ const validCreate = () => ({
     userVerification: "preferred",
     credProps: true,
     unsupportedExtensions: false,
-    hasSignal: false
+    hasSignal: false,
+    mediation: null
 });
 
 const validGet = () => ({
@@ -74,11 +75,20 @@ describe("parseCreateOptions: well-formed input", () => {
 
 describe("parseCreateOptions: structural rejection", () => {
     it("rejects a missing key", () => {
-        for (const key of Object.keys(validCreate())) {
+        // mediation is the one optional create key (F4), tested below.
+        for (const key of Object.keys(validCreate()).filter(k => k !== "mediation")) {
             const bag: Record<string, unknown> = validCreate();
             delete bag[key];
             expect(parseCreateOptions(bag), key).toBeNull();
         }
+    });
+
+    it("F4: an absent mediation reads as null; conditional is kept; other values are refused", () => {
+        const bag: Record<string, unknown> = validCreate();
+        delete bag.mediation;
+        expect(parseCreateOptions(bag)?.mediation).toBeNull();
+        expect(parseCreateOptions({ ...validCreate(), mediation: "conditional" })?.mediation).toBe("conditional");
+        expect(parseCreateOptions({ ...validCreate(), mediation: 3 })).toBeNull();
     });
 
     it("rejects unknown keys, including prototype-pollution names", () => {

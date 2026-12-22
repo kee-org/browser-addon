@@ -4,9 +4,11 @@
 // arrives later finds nothing and is dropped.
 
 export interface CallTable {
-    // Starts a call. False when a call with that id is still active.
-    begin(callId: number, now: number, deadline: number): boolean;
-    // Answers a background claim: "claimed" moves the call to Kee's ownership.
+    // Starts a call. False when a call with that id is still active. A conditional call (F3) has no deadline: claim is
+    // never refused for time and onDeadline never fires for it.
+    begin(callId: number, now: number, deadline: number, conditional?: boolean): boolean;
+    // Answers a background claim: "claimed" moves the call to Kee's ownership. A conditional call (F3) may be claimed
+    // again while it is claimed (the user can open the consent again after a cancel); it is refused only when gone.
     claim(callId: number, now: number): "claimed" | "refused";
     // The MAIN backstop or the bridge deadline fired while waiting. True when MAIN must get fallthrough.
     onDeadline(callId: number): boolean;
@@ -14,6 +16,8 @@ export interface CallTable {
     onMainAbort(callId: number): "abort-waiting" | "abort-claimed" | "none";
     // Background fallthrough. True when MAIN must get fallthrough.
     bgFallthrough(callId: number): boolean;
+    // Background pending (F3). True when the call is a live conditional call, so MAIN may be told Kee is listening.
+    bgPending(callId: number): boolean;
     // Background result. True when the result may be forwarded to MAIN.
     bgResult(callId: number): boolean;
     // Background reject. True when the reject may be forwarded to MAIN.
@@ -25,6 +29,7 @@ export interface CallTable {
 interface Record {
     claimed: boolean;
     deadline: number;
+    conditional: boolean;
 }
 
 export function createCallTable(): CallTable {
@@ -37,20 +42,25 @@ export function createCallTable(): CallTable {
     };
 
     return {
-        begin(callId, _now, deadline) {
+        begin(callId, _now, deadline, conditional = false) {
             if (calls.has(callId)) return false;
-            calls.set(callId, { claimed: false, deadline });
+            calls.set(callId, { claimed: false, deadline: conditional ? Infinity : deadline, conditional });
             return true;
         },
         claim(callId, now) {
             const rec = calls.get(callId);
-            if (!rec || rec.claimed || now >= rec.deadline) return "refused";
+            if (!rec || now >= rec.deadline) return "refused";
+            if (rec.conditional) {
+                rec.claimed = true;
+                return "claimed";
+            }
+            if (rec.claimed) return "refused";
             rec.claimed = true;
             return "claimed";
         },
         onDeadline(callId) {
             const rec = calls.get(callId);
-            if (!rec || rec.claimed) return false;
+            if (!rec || rec.claimed || rec.conditional) return false;
             calls.delete(callId);
             return true;
         },
@@ -61,6 +71,9 @@ export function createCallTable(): CallTable {
         },
         bgFallthrough(callId) {
             return take(callId) !== undefined;
+        },
+        bgPending(callId) {
+            return calls.get(callId)?.conditional === true;
         },
         bgResult(callId) {
             const rec = calls.get(callId);

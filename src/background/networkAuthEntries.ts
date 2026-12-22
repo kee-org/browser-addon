@@ -1,5 +1,6 @@
 import { Entry } from "../common/model/Entry";
 import { ExpiredEntriesMode, isHiddenByExpiry } from "../common/expiry";
+import { withoutPasskeyOnly } from "./passkeyOnlyEntries";
 import type { NetworkAuthEntryView } from "../common/networkAuthMessages";
 
 export type { NetworkAuthEntryView } from "../common/networkAuthMessages";
@@ -12,7 +13,7 @@ export function usableNetworkAuthEntries(
     now: number
 ): Entry[] {
     if (!entries) return [];
-    return entries.filter(
+    return withoutPasskeyOnly(entries).filter(
         entry =>
             Entry.getUsernameField(entry) &&
             Entry.getPasswordField(entry) &&

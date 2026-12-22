@@ -85,6 +85,7 @@ defaultConfig.rememberSignInFlow = true;
 defaultConfig.writeSignInSteps = true;
 defaultConfig.showFieldIcons = true;
 defaultConfig.passkeysEnabled = false;
+defaultConfig.passkeysAutoUpgrade = false;
 defaultConfig.expiredEntriesMode = "remind";
 defaultConfig.expiryReminderDays = DEFAULT_REMINDER_DAYS;
 defaultConfig.expirySnoozes = {};

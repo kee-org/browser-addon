@@ -12,6 +12,7 @@ import {
     FLAG_RFU2,
     FLAG_UP,
     FLAG_UV,
+    derEcdsaToRaw,
     isDerEcdsaSignature,
     parseAttestationObject,
     parseAuthenticatorData
@@ -225,6 +226,96 @@ describe("isDerEcdsaSignature", () => {
             const message = createHash("sha256").update(String(i)).digest();
             const der = new Uint8Array(sign("sha256", message, { key: pair.privateKey, dsaEncoding: "der" }));
             expect(isDerEcdsaSignature(der)).toBe(true);
+        }
+    });
+});
+
+// Builds a DER ECDSA signature from raw INTEGER bodies, without any checking, so the tests control the bytes.
+const derOf = (r: number[], s: number[]) => Uint8Array.from([0x30, 4 + r.length + s.length, 0x02, r.length, ...r, 0x02, s.length, ...s]);
+const padded32 = (bytes: number[]) => [...new Array(32 - bytes.length).fill(0), ...bytes];
+
+describe("Option B: derEcdsaToRaw (DER to IEEE P1363 r || s)", () => {
+    it("Option B: converts minimal positive integers to 32-byte big-endian halves", () => {
+        const raw = derEcdsaToRaw(derOf([0x01], [0x01]));
+        expect(Array.from(raw)).toEqual([...padded32([0x01]), ...padded32([0x01])]);
+    });
+
+    it("Option B: strips the single 0x00 that clears the high bit of the next byte", () => {
+        const r = [0x00, 0x80, ...new Array(31).fill(0x11)];
+        const raw = derEcdsaToRaw(derOf([0x00, 0x80], [0x7f]));
+        expect(Array.from(raw.slice(0, 32))).toEqual([...padded32([0x80])]);
+        expect(Array.from(raw.slice(32))).toEqual([...padded32([0x7f])]);
+        expect(derEcdsaToRaw(derOf(r, [0x01]))).not.toBeNull();
+    });
+
+    it("Option B: left-pads short r and s values", () => {
+        const raw = derEcdsaToRaw(derOf([0x01, 0x02], [0x03]));
+        expect(raw.length).toBe(64);
+        expect(Array.from(raw.slice(0, 32))).toEqual(padded32([0x01, 0x02]));
+        expect(Array.from(raw.slice(32))).toEqual(padded32([0x03]));
+    });
+
+    it("Option B: accepts a 33-byte value only when it carries the 0x00 pad", () => {
+        const padded = [0x00, 0x80, ...new Array(31).fill(0xff)];
+        expect(derEcdsaToRaw(derOf(padded, [0x01]))).not.toBeNull();
+        expect(derEcdsaToRaw(derOf([0x01, ...new Array(32).fill(0xff)], [0x01]))).toBeNull();
+    });
+
+    it("Option B: rejects two leading zeros", () => {
+        expect(derEcdsaToRaw(derOf([0x00, 0x00, 0x80], [0x01]))).toBeNull();
+    });
+
+    it("Option B: rejects a 0x00 before a byte whose high bit is clear", () => {
+        expect(derEcdsaToRaw(derOf([0x00, 0x01], [0x01]))).toBeNull();
+    });
+
+    it("Option B: rejects zero values and values that are all zero bytes", () => {
+        expect(derEcdsaToRaw(derOf([0x00], [0x01]))).toBeNull();
+        expect(derEcdsaToRaw(derOf([0x01], [0x00]))).toBeNull();
+        expect(derEcdsaToRaw(derOf([0x01], [0x00, 0x00]))).toBeNull();
+    });
+
+    it("Option B: rejects negative values (high bit set without the pad)", () => {
+        expect(derEcdsaToRaw(derOf([0x80], [0x01]))).toBeNull();
+    });
+
+    it("Option B: rejects a value of more than 32 significant bytes", () => {
+        expect(derEcdsaToRaw(derOf([0x01, ...new Array(32).fill(0x02)], [0x01]))).toBeNull();
+    });
+
+    it("Option B: rejects wrong tags and wrong lengths", () => {
+        const good = derOf([0x01], [0x01]);
+        const wrongOuter = Uint8Array.from(good);
+        wrongOuter[0] = 0x31;
+        const wrongInner = Uint8Array.from(good);
+        wrongInner[2] = 0x03;
+        const wrongSeqLength = Uint8Array.from(good);
+        wrongSeqLength[1] += 1;
+        const wrongIntLength = Uint8Array.from(good);
+        wrongIntLength[3] = 0x02;
+        for (const bad of [wrongOuter, wrongInner, wrongSeqLength, wrongIntLength]) {
+            expect(derEcdsaToRaw(bad)).toBeNull();
+        }
+    });
+
+    it("Option B: rejects trailing bytes after s and a short input", () => {
+        expect(derEcdsaToRaw(Uint8Array.from([...derOf([0x01], [0x01]), 0x00]))).toBeNull();
+        expect(derEcdsaToRaw(Uint8Array.from([0x30, 0x03, 0x02, 0x01, 0x01]))).toBeNull();
+    });
+
+    it("Option B: rejects values that are not byte arrays", () => {
+        expect(derEcdsaToRaw(null)).toBeNull();
+        expect(derEcdsaToRaw([0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01] as unknown as Uint8Array)).toBeNull();
+    });
+
+    it("Option B: converts every DER signature Node produces for 200 random messages to 64 bytes", () => {
+        const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+        for (let i = 0; i < 200; i++) {
+            const message = createHash("sha256").update(String(i)).digest();
+            const der = new Uint8Array(sign("sha256", message, { key: pair.privateKey, dsaEncoding: "der" }));
+            const raw = derEcdsaToRaw(der);
+            expect(raw).not.toBeNull();
+            expect(raw.length).toBe(64);
         }
     });
 });

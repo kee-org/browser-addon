@@ -56,12 +56,6 @@ describe("openPopupWithRetry", () => {
         expect(d.openPopup).toHaveBeenCalledTimes(2);
     });
 
-    it("falls back without retrying when the browser has no openPopup", async () => {
-        const d = deps([]);
-        await expect(openPopupWithRetry({ ...d, openPopup: undefined })).resolves.toBe(false);
-        expect(d.calls).toEqual(["fallback"]);
-    });
-
     it("logs a failed first attempt as a warning with its reason, and the rest as debug", async () => {
         const log = vi.fn();
         await openPopupWithRetry({ ...deps(["reject", "ok"]), log });

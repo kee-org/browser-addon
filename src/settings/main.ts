@@ -9,7 +9,6 @@ import { KeeLog } from "../common/Logger";
 import { configManager } from "../common/ConfigManager";
 import { readExpiredEntriesMode, readReminderDays } from "../common/expiry";
 import {setup as i18nSetup } from "../common/i18n";
-import { MAIN_WORLD_UNSUPPORTED, UNAVAILABLE_REASON_KEY } from "../background/passkeys/registerContentScripts";
 
 class SiteSearchResult extends SiteConfigNode {
     value: string;
@@ -30,7 +29,6 @@ async function setupPage() {
         node => ((node as HTMLElement).style.display = "none")
     );
     setupInputListeners();
-    void showPasskeyAvailability();
     document.getElementById("i18n_root").style.display = "block";
 }
 
@@ -87,6 +85,8 @@ function loadInitialConfig() {
         !configManager.current.hideConfirmationAfterSave ? true : null;
     (document.getElementById("pref_passkeysEnabled_label") as HTMLInputElement).checked =
         configManager.current.passkeysEnabled === true;
+    (document.getElementById("pref_passkeysAutoUpgrade_label") as HTMLInputElement).checked =
+        configManager.current.passkeysAutoUpgrade === true;
 
     (document.getElementById("pref_rememberMRUDB_label") as HTMLInputElement).checked =
         configManager.current.rememberMRUDB ? configManager.current.rememberMRUDB : null;
@@ -187,9 +187,9 @@ function setupInputListeners() {
     document
         .getElementById("pref_passkeysEnabled_label")
         .addEventListener("change", savePasskeysEnabled);
-    chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === "local" && UNAVAILABLE_REASON_KEY in changes) void showPasskeyAvailability();
-    });
+    document
+        .getElementById("pref_passkeysAutoUpgrade_label")
+        .addEventListener("change", savePasskeysAutoUpgrade);
     document
         .getElementById("pref_rememberMRUDB_label")
         .addEventListener("change", saveRememberMRUDB);
@@ -1218,21 +1218,17 @@ function saveExpiryReminderDays(e) {
     configManager.setASAP({ expiryReminderDays: days });
 }
 
-// The background sets the reason when the browser cannot register the passkey scripts (MV3, MAIN world).
-async function showPasskeyAvailability() {
-    let reason: unknown = null;
-    try {
-        reason = (await chrome.storage.local.get(UNAVAILABLE_REASON_KEY))[UNAVAILABLE_REASON_KEY];
-    } catch {
-        // Storage unavailable: assume the feature can be offered.
-    }
-    document.getElementById("passkeysUnavailableNote").hidden = reason !== MAIN_WORLD_UNSUPPORTED;
-}
-
 function savePasskeysEnabled(e) {
     e.preventDefault();
     configManager.setASAP({
         passkeysEnabled: (document.getElementById("pref_passkeysEnabled_label") as HTMLInputElement).checked
+    });
+}
+
+function savePasskeysAutoUpgrade(e) {
+    e.preventDefault();
+    configManager.setASAP({
+        passkeysAutoUpgrade: (document.getElementById("pref_passkeysAutoUpgrade_label") as HTMLInputElement).checked
     });
 }
 

@@ -2,11 +2,13 @@
 // fake windows/storage/RPC, and builders for valid server replies. Used by the background tests only.
 
 import { vi } from "vitest";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign as nodeSign, type KeyObject } from "node:crypto";
 import { base64urlEncode } from "../../../passkeys/base64url";
 import { buildAttestationObject, buildAuthenticatorData } from "../../../passkeys/authData";
 import { encodeEs256CoseKey } from "../../../passkeys/cose";
 import { PasskeyManager, type PasskeyEnv } from "../../../background/passkeys/PasskeyManager";
+import { verifyEs256WithWebCrypto } from "../../../background/passkeys/webCryptoVerifier";
+import { PASSKEY_REQUESTS_KEY } from "../../../background/passkeys/PasskeyManager";
 
 export const EXT_ID = "keeextensionid";
 export const DIALOG_URL = `chrome-extension://${EXT_ID}/dist/dialogs/passkeyConsent.html`;
@@ -62,6 +64,14 @@ export function bridgeSender(tabId = 7, windowId = 3, url = `${PAGE_ORIGIN}/regi
 export function dialogSender(windowId: number, url = `${DIALOG_URL}#t=x`) {
     return { id: EXT_ID, url, frameId: 0, tab: { id: 99, windowId } };
 }
+
+// The consent page as the browser reports it when it runs in the toolbar popup: no tab.
+export function popupSender(url: string) {
+    return { id: EXT_ID, url, frameId: 0 };
+}
+
+export const DIALOG_PATH = "dist/dialogs/passkeyConsent.html";
+export const DEFAULT_POPUP = "dist/popup/index.html";
 
 export const goodHints = (overrides: Record<string, unknown> = {}) => ({
     docOrigin: PAGE_ORIGIN,
@@ -140,7 +150,16 @@ export interface Timer {
 
 // Builds the manager and everything it touches. Tests drive it through the fake ports and fire timers
 // explicitly with fireTimers(ms).
-export function buildHarness(overrides: Partial<PasskeyEnv> & { rpc?: (method: string, params: any) => any } = {}) {
+// How the fake browser treats the toolbar popup. "unavailable" (the default, so window tests keep their
+// meaning) refuses openPopup, which makes the manager use the fallback window. "ok" shows the popup.
+// "setThrows" refuses setPopup.
+export type PopupMode = "unavailable" | "ok" | "setThrows";
+
+export function buildHarness(
+    overrides: Partial<PasskeyEnv> & { rpc?: (method: string, params: any) => any; popup?: PopupMode } = {}
+) {
+    const popupMode: PopupMode = overrides.popup ?? "unavailable";
+    const popupCalls: Array<{ method: "setPopup" | "openPopup"; arg: any; recordAtCall?: unknown }> = [];
     const timers: Timer[] = [];
     const storageData: Record<string, unknown> = {};
     const windowsCreated: Array<{ id: number; url: string }> = [];
@@ -149,7 +168,11 @@ export function buildHarness(overrides: Partial<PasskeyEnv> & { rpc?: (method: s
     const tabsUpdated: Array<{ id: number; info: unknown }> = [];
     const rpcCalls: Array<{ session: unknown; method: string; params: any }> = [];
     const notified: string[] = [];
+    // Conditional sign-in (F3): what the page offer and the "Show passwords" matches were asked to do.
+    const offers: Array<{ tabId: number; available: boolean }> = [];
+    const shownMatches: Array<{ tabId: number; frameId: number }> = [];
     const logs: string[] = [];
+    const remembered: Array<{ dbFileName: string; groupUuid: string }> = [];
     let nextWindow = 100;
     const sessionA = { name: "sessionA", features: () => ["KPRPC_FEATURE_PASSKEYS", "KPRPC_FEATURE_DTO_V2_R2"] };
     const sessionB = { name: "sessionB", features: () => ["KPRPC_FEATURE_PASSKEYS", "KPRPC_FEATURE_DTO_V2_R2"] };
@@ -167,6 +190,7 @@ export function buildHarness(overrides: Partial<PasskeyEnv> & { rpc?: (method: s
         now: () => clock,
         random: (n: number) => crypto.getRandomValues(new Uint8Array(n)),
         digest: sha256,
+        verifyEs256: verifyEs256WithWebCrypto,
         schedule: (ms: number, run: () => void) => {
             const timer: Timer = { ms, run, live: true };
             timers.push(timer);
@@ -193,6 +217,24 @@ export function buildHarness(overrides: Partial<PasskeyEnv> & { rpc?: (method: s
                 tabsUpdated.push({ id, info });
             }
         },
+        action: {
+            setPopup: async (arg: { tabId: number; popup: string }) => {
+                popupCalls.push({ method: "setPopup", arg });
+                if (popupMode === "setThrows") throw new Error("setPopup refused");
+            },
+            openPopup: async (arg: { windowId: number }) => {
+                popupCalls.push({ method: "openPopup", arg, recordAtCall: storageData[PASSKEY_REQUESTS_KEY] });
+                if (popupMode !== "ok") throw new Error("Popup is disabled");
+            }
+        },
+        dialogPath: DIALOG_PATH,
+        defaultPopup: DEFAULT_POPUP,
+        pageOffer: (tabId: number, available: boolean) => {
+            offers.push({ tabId, available });
+        },
+        showPasswordMatches: (tabId: number, frameId: number) => {
+            shownMatches.push({ tabId, frameId });
+        },
         storage: {
             get: async (key: string) => ({ [key]: storageData[key] }),
             set: async (items: Record<string, unknown>) => {
@@ -202,8 +244,16 @@ export function buildHarness(overrides: Partial<PasskeyEnv> & { rpc?: (method: s
         sessions: () => [sessionA],
         rpcSend,
         appReady: () => true,
-        settings: () => ({ enabled: true, mruGroup: {}, siteDisabled: () => false }),
+        settings: () => ({ enabled: true, autoUpgrade: false, mruGroup: {}, siteDisabled: () => false }),
         notifyPossibleSave: (rpId: string) => notified.push(rpId),
+        existingEntryCandidates: async () => [],
+        groupsFor: () => [],
+        rememberMruGroup: (dbFileName: string, groupUuid: string) => {
+            remembered.push({ dbFileName, groupUuid });
+        },
+        flowEntry: () => undefined,
+        filledEntry: () => undefined,
+        notifyUpgrade: () => undefined,
         log: (_level, message) => logs.push(message),
         ...overrides
     } as PasskeyEnv;
@@ -212,6 +262,9 @@ export function buildHarness(overrides: Partial<PasskeyEnv> & { rpc?: (method: s
     return {
         manager,
         env,
+        popupCalls,
+        offers,
+        shownMatches,
         timers,
         storageData,
         windowsCreated,
@@ -221,6 +274,7 @@ export function buildHarness(overrides: Partial<PasskeyEnv> & { rpc?: (method: s
         rpcCalls,
         notified,
         logs,
+        remembered,
         sessionA,
         sessionB,
         advance(ms: number) {
@@ -270,14 +324,44 @@ export function rpIdHashSync(rpId: string): Uint8Array {
     return new Uint8Array(createHash("sha256").update(rpId, "utf8").digest());
 }
 
-export function assertionReply(rpId: string, credentialId: Uint8Array, flagsByte = 0x01, signCount = 0) {
+// The key that signs assertion replies in these fixtures. Generated once per test process; its COSE
+// key is what the server would return as credentialPublicKey for the same stored key.
+export const ASSERT_KEY_PAIR = generateKeyPairSync("ec", { namedCurve: "P-256" });
+export const ASSERT_COSE_KEY = cosePublicKeyOf(ASSERT_KEY_PAIR.publicKey);
+// The clientDataJSON a default assertion is signed over. Tests that build their own request must pass the
+// same string to the reply builder (the fake RPC receives it as params.clientDataJson).
+export const TEST_CLIENT_DATA_JSON = `{"type":"webauthn.get","challenge":"AAAA","origin":"${PAGE_ORIGIN}","crossOrigin":false}`;
+
+function cosePublicKeyOf(publicKey: KeyObject): Uint8Array {
+    const jwk = publicKey.export({ format: "jwk" }) as { x: string; y: string };
+    const x = new Uint8Array(Buffer.from(jwk.x, "base64url"));
+    const y = new Uint8Array(Buffer.from(jwk.y, "base64url"));
+    return encodeEs256CoseKey(x, y) as Uint8Array;
+}
+
+// DER ECDSA over authenticatorData || SHA-256(clientDataJSON), the message WebAuthn signs (6.3.3).
+export function signAssertion(authData: Uint8Array, clientDataJSON: string, privateKey: KeyObject = ASSERT_KEY_PAIR.privateKey): Uint8Array {
+    const message = Buffer.concat([Buffer.from(authData), createHash("sha256").update(clientDataJSON, "utf8").digest()]);
+    return new Uint8Array(nodeSign("sha256", message, { key: privateKey, dsaEncoding: "der" }));
+}
+
+export function assertionReply(
+    rpId: string,
+    credentialId: Uint8Array,
+    flagsByte = 0x01,
+    signCount = 0,
+    clientDataJSON = TEST_CLIENT_DATA_JSON,
+    privateKey: KeyObject = ASSERT_KEY_PAIR.privateKey,
+    credentialPublicKey: Uint8Array = ASSERT_COSE_KEY
+) {
     const counter = Uint8Array.of(signCount >>> 24, (signCount >>> 16) & 0xff, (signCount >>> 8) & 0xff, signCount & 0xff);
     const authData = new Uint8Array([...rpIdHashSync(rpId), flagsByte, ...counter]);
     return {
         credentialId: enc(credentialId),
         authenticatorData: enc(authData),
-        signature: enc(Uint8Array.of(0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01)),
-        userHandle: null
+        signature: enc(signAssertion(authData, clientDataJSON, privateKey)),
+        userHandle: null,
+        credentialPublicKey: enc(credentialPublicKey)
     };
 }
 

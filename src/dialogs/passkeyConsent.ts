@@ -25,7 +25,8 @@ function browserHost(): ConsentHost {
             window.setInterval(run, ms);
         },
         hasFocus: () => document.hasFocus(),
-        isVisible: () => document.visibilityState === "visible"
+        isVisible: () => document.visibilityState === "visible",
+        closeWindow: () => window.close()
     };
 }
 

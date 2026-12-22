@@ -332,6 +332,11 @@ if (document.body) {
                 );
             }
 
+            // The background's sign-in offer (conditional autofill): one boolean, sent to the top frame only.
+            if (m.action == Action.PasskeyOffer && m.passkeyOffer) {
+                formFilling?.setSignInOffer(m.passkeyOffer.available === true);
+            }
+
             // The value is only ever written into the field. It is not kept or logged here.
             if (m.action == Action.FillContextTarget) {
                 Port.postMessage({
@@ -357,6 +362,7 @@ if (document.body) {
         document.removeEventListener("focusin", onUserInteractionMaybeRevealingForm, true);
         if (Port.raw) Port.postMessage({ action: Action.PageHide });
         // Null if startup hasn't finished yet or after an earlier pagehide (e.g. a bfcache page hidden again)
+        formFilling?.setSignInOffer(false);
         formFilling?.removeKeeIconFromAllFields();
         Port.shutdown();
         connected = false;

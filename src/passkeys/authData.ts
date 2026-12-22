@@ -185,3 +185,39 @@ export function isDerEcdsaSignature(bytes: unknown): boolean {
     if (afterR < 0) return false;
     return readDerInteger(bytes, afterR) === bytes.length;
 }
+
+// Reads one DER INTEGER for derEcdsaToRaw. The value is left-padded to 32 bytes. At most one leading
+// 0x00 is allowed, and only when it exists to clear the high bit of the next byte. Returns null for
+// zero, for more than 32 significant bytes, and for any other encoding.
+function readRawInteger(bytes: Uint8Array, pos: number): { value: Uint8Array; end: number } | null {
+    if (pos + 2 > bytes.length || bytes[pos] !== 0x02) return null;
+    const length = bytes[pos + 1];
+    const start = pos + 2;
+    const end = start + length;
+    if (length < 1 || length > 33 || end > bytes.length) return null;
+    let body = bytes.subarray(start, end);
+    if (body[0] & 0x80) return null;
+    if (body[0] === 0x00) {
+        if (body.length < 2 || (body[1] & 0x80) === 0) return null;
+        body = body.subarray(1);
+    }
+    if (body.length > 32 || body.every(b => b === 0)) return null;
+    const value = new Uint8Array(32);
+    value.set(body, 32 - body.length);
+    return { value, end };
+}
+
+// Converts a DER ECDSA signature (the shape isDerEcdsaSignature accepts) to IEEE P1363 r || s, which
+// is what WebCrypto's verify expects. Returns null for anything that is not exactly that shape.
+export function derEcdsaToRaw(der: Uint8Array): Uint8Array | null {
+    if (!(der instanceof Uint8Array) || der.length < 8 || der.length > 72) return null;
+    if (der[0] !== 0x30 || der[1] !== der.length - 2) return null;
+    const r = readRawInteger(der, 2);
+    if (!r) return null;
+    const s = readRawInteger(der, r.end);
+    if (!s || s.end !== der.length) return null;
+    const raw = new Uint8Array(64);
+    raw.set(r.value, 0);
+    raw.set(s.value, 32);
+    return raw;
+}

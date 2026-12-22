@@ -11,6 +11,9 @@ import { isHiddenByExpiry } from "../common/expiry";
 import { iconForSave } from "../common/saveIcon";
 import { kee } from "./KF";
 import { commandManager } from "./commands";
+import { withoutPasskeyOnly } from "./passkeyOnlyEntries";
+import { getPasskeyManager, removePasskeyForPopup } from "./passkeys/passkeyDeps";
+import { withoutPasskeySummaries } from "./passkeySummaries";
 import { fieldHints } from "./fieldHints";
 import { accountManager } from "./AccountManager";
 import { rememberMruGroup } from "./mruGroup";
@@ -330,6 +333,25 @@ export async function browserPopupMessageHandler(this: chrome.runtime.Port, msg:
         signInFlow.forget(popupTabId);
         postDetectFormsToTab(popupTabId);
     }
+    // Only the toolbar popup can remove a passkey (F5). Other ports never reach this code. The answer goes
+    // back on this port only.
+    // The popup asks once when it opens for the notice of the last automatic upgrade (F4). It is handed out once.
+    if (msg.action === Action.TakePasskeyUpgradeNotice) {
+        const passkeyUpgradeNotice = await getPasskeyManager().takeUpgradeNotice();
+        try {
+            this.postMessage({ passkeyUpgradeNotice } as AddonMessage);
+        } catch (e) {
+            KeeLog.debug("Popup closed before the upgrade notice was sent");
+        }
+    }
+    if (msg.action === Action.RemovePasskey) {
+        const removePasskeyResult = await removePasskeyForPopup(msg.removePasskey);
+        try {
+            this.postMessage({ action: Action.RemovePasskeyResult, removePasskeyResult } as AddonMessage);
+        } catch (e) {
+            KeeLog.debug("Popup closed before the passkey removal finished");
+        }
+    }
 }
 
 export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMessage) {
@@ -380,12 +402,16 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
             null,
             null
         );
-        // Expired entries are left out in "hide" mode. This one list feeds auto-fill and the popup's
-        // matched list, so they agree. Lookups for a specific entry
-        // (the popup's details) are not filtered.
-        const visible = result?.filter(
-            e => !isHiddenByExpiry(e, configManager.current.expiredEntriesMode, Date.now())
-        );
+        // Expired entries are left out in "hide" mode, and passkey-only entries (no password to fill)
+        // are always left out. This one list feeds auto-fill, the sign-in flow's offers and the popup's
+        // matched list, so they agree. Lookups for a specific entry (the popup's details) are not filtered.
+        const visible = result
+            ? withoutPasskeyOnly(result).filter(
+                  e => !isHiddenByExpiry(e, configManager.current.expiredEntriesMode, Date.now())
+              )
+            : result;
+        // The page never gets passkey summaries (their credential ids are for the popup only).
+        const forPage = visible ? withoutPasskeySummaries(visible) : visible;
         // The offered set is replaced on every answer, so a fill can only use this answer's entries.
         const offeredFrame = kee.tabStates.get(this.sender.tab.id)?.frames.get(this.sender.frameId);
         if (offeredFrame) {
@@ -404,7 +430,7 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         try {
             this.postMessage({
                 isForegroundTab: this.sender.tab.id === kee.foregroundTabId,
-                findMatchesResult: visible,
+                findMatchesResult: forPage,
                 flowHint
             } as AddonMessage);
         } catch (e) {
@@ -428,8 +454,9 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
     if (msg.entries) {
         // Sent by the page after matching, when its most relevant form has matching entries.
         // Read by frameIdWithMatchedLogins when the popup opens and for the toolbar badge.
+        // Passkey-only entries are never offered to the page's matched list, field icon or badge.
         kee.tabStates.get(this.sender.tab.id).frames.get(this.sender.frameId).entries =
-            msg.entries;
+            withoutPasskeyOnly(msg.entries);
         // The context menu lists these, and was probably built before they were known
         if (this.sender.tab.id === kee.foregroundTabId) {
             commandManager.setupContextMenuItems();
@@ -561,7 +588,14 @@ export async function pageMessageHandler(this: chrome.runtime.Port, msg: AddonMe
         kee.configureBrowserActionIcon();
     }
     if (msg.action === Action.ShowMatchesInPopup) {
-        kee.showMatchesInPopup(this.sender.tab.id, this.sender.frameId, sanitiseAnchor(msg.anchor));
+        const tabId = this.sender.tab.id;
+        const frameId = this.sender.frameId;
+        // A click on the icon of a webauthn field goes to a listening conditional passkey request in this tab, if it has
+        // candidates (F3). Every other click, and a page that lies about the field, gets at most the passkey consent it
+        // could get from a real webauthn field. Otherwise the matches popup opens as before.
+        const framePasswordMatches = (kee.tabStates.get(tabId)?.frames.get(frameId)?.entries?.length ?? 0) > 0;
+        if (msg.webauthnField === true && getPasskeyManager().offeredIconClick(tabId, frameId, framePasswordMatches)) return;
+        kee.showMatchesInPopup(tabId, frameId, sanitiseAnchor(msg.anchor));
         return;
     }
     if (msg.action === Action.PageHide) {

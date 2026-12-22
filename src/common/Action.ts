@@ -30,5 +30,15 @@ export const enum Action {
     // (such as form history) that stops the popup from opening (background -> page).
     DismissFieldOverlays = "dismissFieldOverlays",
     // The user said the account carried over from an earlier sign-in step is wrong (popup -> background).
-    ForgetSignInFlow = "forgetSignInFlow"
+    ForgetSignInFlow = "forgetSignInFlow",
+    // The popup asks the background to remove a passkey from an entry, or to move a passkey-only entry
+    // to the recycle bin (popup -> background, toolbar popup port only).
+    RemovePasskey = "removePasskey",
+    // The background's answer to RemovePasskey (background -> popup).
+    RemovePasskeyResult = "removePasskeyResult",
+    // Conditional sign-in (F3): whether the tab's top frame should show the field icon for an available
+    // credential (background -> top frame page only). The message carries one boolean and nothing else.
+    PasskeyOffer = "passkeyOffer",
+    // The popup asks for the notice of the last automatic passkey upgrade (F4). The answer is the passkeyUpgradeNotice field.
+    TakePasskeyUpgradeNotice = "takePasskeyUpgradeNotice"
 }

@@ -4,32 +4,14 @@ import { browserAvailable } from "../harness/browserAvailable";
 import { E2ESession } from "../harness/session";
 import { waitFor } from "../harness/waitFor";
 import { BASE_FEATURES, FEATURE_DTO_V2, FEATURE_DTO_V2_R2 } from "../mock/keeVaultMock";
+import { setPasskeysEnabled } from "../harness/passkeyDriver";
 
 // PASSKEYS_PLAN 16.3 scenario 4 (fall-through) and the WP5 acceptance check. Kee's passkey wrapper must not
 // change what a page sees when Kee has no passkey to offer: navigator.credentials.create and get still reach
 // the browser's own virtual authenticator (CDP WebAuthn), and the capability checks keep their answers.
-// The passkey setting has no UI yet, so the test writes passkeysEnabled into the stored configuration.
+// The test writes passkeysEnabled into the stored configuration (setPasskeysEnabled) rather than clicking the setting.
 
 const PASSKEY_RPCS = ["FindPasskeys", "CreatePasskey", "GetPasskeyAssertion"];
-
-// Sets passkeysEnabled in the stored configuration (one page, same format ConfigManager reads).
-async function setPasskeysEnabled(session: E2ESession, enabled: boolean): Promise<void> {
-    const page = await session.openUrl(`chrome-extension://${session.extensionId}/dist/settings/index.html`);
-    try {
-        await page.evaluate(async (flag: boolean) => {
-            const count = (await chrome.storage.local.get("keeConfigPageCount"))["keeConfigPageCount"] as number;
-            let text = "";
-            for (let i = 0; i < count; i++) {
-                text += (await chrome.storage.local.get("keeConfigPage" + i))["keeConfigPage" + i] ?? "";
-            }
-            const config = JSON.parse(text);
-            config.passkeysEnabled = flag;
-            await chrome.storage.local.set({ keeConfigPageCount: 1, keeConfigPage0: JSON.stringify(config) });
-        }, enabled);
-    } finally {
-        await page.close().catch(() => undefined);
-    }
-}
 
 // Runs an expression in the page's main world as if from a user gesture, and returns its value.
 async function run(cdp: CDPSession, expression: string): Promise<any> {
@@ -84,10 +66,7 @@ function getExpression(rawId: number[]): string {
     })()`;
 }
 
-// UNVERIFIED: this file was written while port 8087 (the mock Kee Vault's fixed port) was held by another
-// process, so it has never run. It is skipped until it has passed once. To enable: change `describe.skip`
-// back to `describe.skipIf(!browserAvailable())`, run `npm run test:e2e:build` and fix what fails.
-describe.skip("passkeys: fall-through to the browser's authenticator", () => {
+describe.skipIf(!browserAvailable())("passkeys: fall-through to the browser's authenticator", () => {
     let session: E2ESession;
     let page: Page;
     let cdp: CDPSession;

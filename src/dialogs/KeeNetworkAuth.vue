@@ -137,7 +137,7 @@ import { $STR, $STRF } from "~/common/DollarPolyfills";
 import type { NetworkAuthContext } from "../common/networkAuthMessages";
 import type { NetworkAuthSession, NetworkAuthSnapshot } from "./networkAuthSession";
 import { embeddedWarning, entryRows, headlineHost, saveTargetName } from "./networkAuthView";
-import { sanitiseForDisplay } from "./sanitise";
+import { sanitiseForDisplay } from "../common/displaySanitise";
 
 const props = defineProps<{ session: NetworkAuthSession }>();
 

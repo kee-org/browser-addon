@@ -5,6 +5,18 @@
 import { DialogAction, DialogKind, DialogPhase, Op, parseBackgroundToDialog } from "../passkeys/messages";
 import type { BackgroundToDialog, DialogToBackground } from "../passkeys/messages";
 import {
+    initialSaveTo,
+    savePayloadFor,
+    saveSourceOf,
+    selectDatabase,
+    selectExisting,
+    selectGroup,
+    selectMode,
+    type SaveMode,
+    type SaveSource,
+    type SaveTo
+} from "./passkeyConsentView";
+import {
     approvalAllowed,
     ARMING_DISPLAY_MS,
     armingTransition,
@@ -35,6 +47,8 @@ export interface ConsentHost {
     setInterval(ms: number, run: () => void): void;
     hasFocus(): boolean;
     isVisible(): boolean;
+    // Closes this window. Called when the worker's port goes away (the request is over with it).
+    closeWindow?(): void;
 }
 
 export type ContextMessage = Extract<BackgroundToDialog, { kind: DialogKind.Context }>;
@@ -43,8 +57,13 @@ export interface ConsentSnapshot {
     phase: SessionPhase;
     context: ContextMessage | null;
     armed: boolean;
+    // The get candidate chosen. Unused for create (see saveTo).
     choice: number | null;
+    // The create "Save to" choice; null for get.
+    saveTo: SaveTo | null;
     approvable: boolean;
+    // The background's error code, set only in the error phase (for example PASSKEY_SIGNATURE_INVALID).
+    errorCode: string | null;
 }
 
 type Listener = (snapshot: ConsentSnapshot) => void;
@@ -56,6 +75,8 @@ export class PasskeyConsentSession {
     private context: ContextMessage | null = null;
     private arming: ArmingState = INITIAL_ARMING;
     private choice: number | null = null;
+    private saveTo: SaveTo | null = null;
+    private errorCode: string | null = null;
     private approveSent = false;
     private tickPending = false;
     private listeners: Listener[] = [];
@@ -85,12 +106,29 @@ export class PasskeyConsentSession {
         this.applyArming({ type: "hiddenOrBlurred" });
     }
 
-    // The user picked a database or an account. Indices refer to the lists in the context.
+    // The user picked a candidate (get). Indices refer to the candidate list in the context.
     choose(index: number | null): void {
-        if (!this.context || this.phase !== "ready") return;
-        if (index !== null && !isIndexOf(index, this.listLength())) return;
+        if (!this.context || this.context.op !== Op.Get || this.phase !== "ready") return;
+        if (index !== null && !isIndexOf(index, this.candidateCount())) return;
         this.choice = index;
         this.notify();
+    }
+
+    // The create "Save to" choices. Each returns nothing; an invalid choice is ignored.
+    chooseSaveMode(mode: SaveMode): void {
+        this.updateSaveTo(source => selectMode(source, this.currentSaveTo(), mode));
+    }
+
+    chooseDatabase(dbIndex: number): void {
+        this.updateSaveTo(source => selectDatabase(source, this.currentSaveTo(), dbIndex));
+    }
+
+    chooseGroup(groupIndex: number): void {
+        this.updateSaveTo(source => selectGroup(source, this.currentSaveTo(), groupIndex));
+    }
+
+    chooseExisting(existingIndex: number): void {
+        this.updateSaveTo(source => selectExisting(source, this.currentSaveTo(), existingIndex));
     }
 
     // Sends one decision. `isTrusted` is the event's isTrusted flag (the background also checks it).
@@ -112,8 +150,16 @@ export class PasskeyConsentSession {
         const excluded = this.context?.excluded === true;
         const approvable =
             !this.approveSent &&
-            approvalAllowed({ armed: this.arming.armed, phase: this.phase, excluded, choice: this.choice });
-        return { phase: this.phase, context: this.context, armed: this.arming.armed, choice: this.choice, approvable };
+            approvalAllowed({ armed: this.arming.armed, phase: this.phase, excluded, choice: this.choiceForApproval() });
+        return {
+            phase: this.phase,
+            context: this.context,
+            armed: this.arming.armed,
+            choice: this.choice,
+            saveTo: this.saveTo,
+            approvable,
+            errorCode: this.errorCode
+        };
     }
 
     // Calls the listener now and after every change. Returns a function that removes it.
@@ -154,29 +200,44 @@ export class PasskeyConsentSession {
         const msg = parseBackgroundToDialog(raw);
         if (!msg) return;
         if (msg.kind === DialogKind.Context) this.onContext(msg);
-        if (msg.kind === DialogKind.State) this.onState(msg.phase);
+        if (msg.kind === DialogKind.State) this.onState(msg.phase, msg.errorCode ?? null);
     }
 
     private onContext(msg: ContextMessage): void {
         if (this.context !== null || this.phase !== "connecting") return;
         this.context = msg;
-        this.choice = initialChoice(this.listLength());
+        this.choice = initialChoice(this.candidateCount());
+        this.saveTo = msg.op === Op.Create ? initialSaveTo(saveSourceOf(msg)) : null;
         this.phase = "ready";
         this.send({ kind: DialogKind.Rendered });
         this.notify();
     }
 
-    private onState(phase: DialogPhase): void {
+    private onState(phase: DialogPhase, errorCode: string | null): void {
+        // The request is over (any terminal state, or no request for this page). This is sent even before the
+        // context arrives, when the request ended while the page was opening.
+        if (phase === DialogPhase.Closed) return this.finish();
         if (this.phase === "closed" || this.phase === "connecting") return;
         if (phase === DialogPhase.Signing) this.phase = "signing";
         if (phase === DialogPhase.Done) this.phase = "done";
-        if (phase === DialogPhase.Error) this.phase = "error";
+        if (phase === DialogPhase.Error) {
+            this.phase = "error";
+            this.errorCode = errorCode;
+        }
         this.notify();
     }
 
     private onDisconnect(): void {
+        // The background that owned the request is gone (a worker stop or reload), so nothing here can finish
+        // it. Close the page rather than leave a dialog whose buttons do nothing (PASSKEYS_PLAN 9.4, 16.3 10).
+        this.finish();
+    }
+
+    // Shows the request as closed (unless it already finished) and closes this page: the window, or the popup.
+    private finish(): void {
         if (this.phase !== "done") this.phase = "closed";
         this.notify();
+        this.host.closeWindow?.();
     }
 
     // ---- helpers ------------------------------------------------------------------------------
@@ -186,20 +247,52 @@ export class PasskeyConsentSession {
         if (action === DialogAction.Cancel || action === DialogAction.UseBrowser) {
             return this.phase === "ready" || this.phase === "error";
         }
+        // Conditional requests only (F3), and only when the clicked frame has password matches.
+        if (action === DialogAction.ShowPasswords) {
+            return this.phase === "ready" && this.context?.conditional === true && this.context.passwordsAvailable === true;
+        }
         return false;
     }
 
-    // Create sends the database index; get sends the candidate index. An excluded notice sends none.
+    // Create sends the "Save to" selection; get sends the candidate index. An excluded notice sends none.
     private selectionFor(action: DialogAction): object | undefined {
         if (action !== DialogAction.Approve || !this.context || this.context.excluded) return undefined;
-        if (this.context.op === Op.Create) return { dbIndex: this.choice };
+        if (this.context.op === Op.Create) return this.createPayload() ?? undefined;
         return { candidateIndex: this.choice };
     }
 
-    private listLength(): number {
-        if (!this.context) return 0;
-        const list = this.context.op === Op.Create ? this.context.databases : this.context.candidates;
-        return list ? list.length : 0;
+    // For approval: a get needs a candidate choice; a create needs a complete "Save to" choice.
+    private choiceForApproval(): number | null {
+        if (!this.context || this.context.op === Op.Get) return this.choice;
+        return this.createPayload() === null ? null : 0;
+    }
+
+    // The create payload for the current "Save to" choice, or null when the choice is incomplete.
+    private createPayload(): object | null {
+        const source = this.createSource();
+        return source && this.saveTo ? savePayloadFor(source, this.saveTo) : null;
+    }
+
+    private createSource(): SaveSource | null {
+        return this.context && this.context.op === Op.Create ? saveSourceOf(this.context) : null;
+    }
+
+    private currentSaveTo(): SaveTo {
+        return this.saveTo ?? { mode: "new", dbIndex: null, groupIndex: null, existingIndex: null };
+    }
+
+    // Applies a change to the "Save to" choice when the window is ready and the change is valid.
+    private updateSaveTo(change: (source: SaveSource) => SaveTo | null): void {
+        const source = this.createSource();
+        if (!source || this.phase !== "ready") return;
+        const next = change(source);
+        if (next === null) return;
+        this.saveTo = next;
+        this.notify();
+    }
+
+    private candidateCount(): number {
+        return this.context?.candidates ? this.context.candidates.length : 0;
     }
 
     private send(message: DialogToBackground): void {

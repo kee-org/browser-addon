@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
     assertionReply,
@@ -15,6 +16,7 @@ import {
     settle,
     type FakePort
 } from "./harness/backgroundHarness";
+import { base64urlDecode } from "../../passkeys/base64url";
 
 // Shared steps. Each is a real message path through PasskeyManager, not a shortcut.
 
@@ -59,7 +61,8 @@ function passkeyInfo(credentialId: Uint8Array, dbFileName = "/db/a.kdbx", rpId =
         rpId,
         createdAt: null,
         lastUsedAt: null,
-        backupEligible: true
+        backupEligible: true,
+        alg: -7
     };
 }
 
@@ -98,14 +101,23 @@ describe("create: happy path", () => {
         expect(h.windowsRemoved).toContain(h.windowsCreated[0].id);
     });
 
-    it("9.2 / coordinator decision 1: the configured MRU group is the only group sent, never a page or dialog value", async () => {
-        const h = buildHarness({ settings: () => ({ enabled: true, mruGroup: { "/db/a.kdbx": "mru-group-uuid" }, siteDisabled: () => false }) });
+    it("9.2 / F2: a group uuid from the dialog is refused, and the MRU group is the default when no group is chosen", async () => {
+        const h = buildHarness({
+            settings: () => ({ enabled: true, autoUpgrade: false, mruGroup: { "/db/a.kdbx": "mru-group-uuid" }, siteDisabled: () => false }),
+            groupsFor: () => [
+                { uuid: "root-uuid", path: "Root" },
+                { uuid: "mru-group-uuid", path: "Root / Work" }
+            ]
+        });
         const bridge = fakePort(bridgeSender());
         h.manager.onBridgePort(bridge);
         await begin(h, bridge, "create", createOpts());
         const { dialog } = await openConsent(h, bridge);
         await arm(h, dialog);
         dialog.emit({ kind: "decide", action: "approve", trusted: true, focused: true, selection: { dbIndex: 0, groupUuid: "attacker-group" } });
+        await settle();
+        expect(h.rpcCalls.filter(c => c.method === "CreatePasskey")).toHaveLength(0);
+        dialog.emit({ kind: "decide", action: "approve", trusted: true, focused: true, selection: { dbIndex: 0 } });
         await settle();
         expect(h.rpcCalls.find(c => c.method === "CreatePasskey").params.parentGroupUuid).toBe("mru-group-uuid");
     });
@@ -297,7 +309,7 @@ describe("get: candidates and assertion", () => {
                 method === "FindPasskeys"
                     ? { result: { passkeys: [passkeyInfo(credId)], databases: [] } }
                     : method === "GetPasskeyAssertion"
-                      ? { result: assertionReply(params.rpId, credId, 0x01, 0) }
+                      ? { result: assertionReply(params.rpId, credId, 0x01, 0, params.clientDataJson) }
                       : { error: { message: "PASSKEY_INTERNAL" } }
         });
         const bridge = fakePort(bridgeSender());
@@ -352,7 +364,6 @@ describe("SI-20 / 9.2: fall-through before any window is shown", () => {
         ["create userVerification required (F-15)", () => ({ op: "create", opts: createOpts({ userVerification: "required" }) })],
         ["get userVerification required (F-15)", () => ({ op: "get", opts: getOpts({ userVerification: "required" }) })],
         ["a functional extension", () => ({ op: "create", opts: createOpts({ unsupportedExtensions: true }) })],
-        ["get mediation conditional", () => ({ op: "get", opts: getOpts({ mediation: "conditional" }) })],
         ["get mediation silent", () => ({ op: "get", opts: getOpts({ mediation: "silent" }) })],
         ["rp.id that is a public suffix", () => ({ op: "create", opts: createOpts({ rpIdRequested: "com" }) })],
         ["rp.id that is not a suffix of the origin", () => ({ op: "create", opts: createOpts({ rpIdRequested: "other.org" }) })],
@@ -574,7 +585,8 @@ describe("consent window binding (SI-7, SI-8, F-01)", () => {
         bridge.disconnect();
         await settle();
         expect(h.windowsRemoved).toContain(win.id);
-        expect(dialog.posted.filter(m => m.kind === "state")).toHaveLength(0);
+        // Only the closing message: no signing or error state is sent after the page's request has ended.
+        expect(dialog.posted.filter(m => m.kind === "state")).toEqual([{ kind: "state", phase: "closed" }]);
     });
 
     it("SI-19: the lifetime of a request (330 s) ends it with NotAllowedError", async () => {
@@ -599,5 +611,74 @@ describe("consent window binding (SI-7, SI-8, F-01)", () => {
         await settle();
         expect(h.windowsCreated).toHaveLength(0);
         expect(h.rpcCalls.some(c => c.method === "CreatePasskey")).toBe(false);
+    });
+});
+
+describe("Option B: get signature check (contract step 6)", () => {
+    const credId = bytesOf(32, 42);
+    const rpc = (reply: (params: any) => unknown) => (method: string, params: any) =>
+        method === "FindPasskeys"
+            ? { result: { passkeys: [passkeyInfo(credId)], databases: [] } }
+            : method === "GetPasskeyAssertion"
+              ? { result: reply(params) }
+              : { error: { message: "PASSKEY_INTERNAL" } };
+
+    // Starts a get for the one passkey, approves it, and returns the harness, bridge and dialog.
+    async function approveGet(reply: (params: any) => unknown) {
+        const h = buildHarness({ rpc: rpc(reply) });
+        const bridge = fakePort(bridgeSender());
+        h.manager.onBridgePort(bridge);
+        await begin(h, bridge, "get", getOpts({ allowIds: [] }));
+        const { dialog } = await openConsent(h, bridge);
+        await arm(h, dialog);
+        dialog.emit({ kind: "decide", action: "approve", trusted: true, focused: true, selection: { candidateIndex: 0 } });
+        await settle();
+        return { h, bridge, dialog };
+    }
+
+    // One bit flipped inside r of a well-formed DER signature: the shape is still valid, the signature is not.
+    const withFlippedR = (reply: any) => {
+        const sig = base64urlDecode(reply.signature, 8, 72);
+        sig[3 + sig[3]] ^= 0x01;
+        return { ...reply, signature: enc(sig) };
+    };
+
+    it("Option B: get: a bit flipped inside a well-formed signature is refused; the error phase says PASSKEY_SIGNATURE_INVALID", async () => {
+        const { bridge, dialog } = await approveGet(params => withFlippedR(assertionReply(params.rpId, credId, 0x01, 0, params.clientDataJson)));
+        expect(findKind(bridge, "result")).toBeUndefined();
+        expect(findKind(dialog, "state")).toMatchObject({ phase: "error", errorCode: "PASSKEY_SIGNATURE_INVALID" });
+    });
+
+    it("Option B: get: after the signature refusal, Cancel rejects NotAllowedError to the page", async () => {
+        const { bridge, dialog } = await approveGet(params => withFlippedR(assertionReply(params.rpId, credId, 0x01, 0, params.clientDataJson)));
+        dialog.emit({ kind: "decide", action: "cancel", trusted: true, focused: true });
+        await settle();
+        expect(decisions(bridge).at(-1)).toEqual({ kind: "decision", callId: 1, d: "reject", code: "NotAllowedError" });
+    });
+
+    it("Option B: get: a signature from a key other than the reported one is refused with PASSKEY_SIGNATURE_INVALID", async () => {
+        const other = generateKeyPairSync("ec", { namedCurve: "P-256" });
+        const { bridge, dialog } = await approveGet(params =>
+            assertionReply(params.rpId, credId, 0x01, 0, params.clientDataJson, other.privateKey, undefined)
+        );
+        expect(findKind(bridge, "result")).toBeUndefined();
+        expect(findKind(dialog, "state")).toMatchObject({ phase: "error", errorCode: "PASSKEY_SIGNATURE_INVALID" });
+    });
+
+    it("Option B: get: a good signed reply still completes and the page gets the asserted result", async () => {
+        const { bridge, dialog } = await approveGet(params => assertionReply(params.rpId, credId, 0x01, 0, params.clientDataJson));
+        expect(dialog.posted).toContainEqual({ kind: "state", phase: "signing" });
+        expect(findKind(dialog, "state")).toMatchObject({ phase: "closed" });
+        expect(findKind(bridge, "result")).toMatchObject({ kind: "result", d: "asserted", id: enc(credId) });
+    });
+
+    it("Option B: get: a reply without credentialPublicKey is a shape error, PASSKEY_INTERNAL, not a signature refusal", async () => {
+        const { bridge, dialog } = await approveGet(params => {
+            const reply: any = assertionReply(params.rpId, credId, 0x01, 0, params.clientDataJson);
+            delete reply.credentialPublicKey;
+            return reply;
+        });
+        expect(findKind(bridge, "result")).toBeUndefined();
+        expect(findKind(dialog, "state")).toMatchObject({ phase: "error", errorCode: "PASSKEY_INTERNAL" });
     });
 });

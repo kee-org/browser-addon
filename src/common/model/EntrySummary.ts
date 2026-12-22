@@ -1,4 +1,4 @@
-import { Entry } from "./Entry";
+import { Entry, type EntryPasskey } from "./Entry";
 import { Icon, IconResolver } from "./Icon";
 import { utils } from "../utils";
 import { EntrySummaryDto, LightEntryDto2 } from "./KPRPCDTOs";
@@ -17,6 +17,10 @@ export class EntrySummary {
     // ISO 8601 UTC string (yyyy-MM-ddTHH:mm:ssZ), or undefined if the entry does not expire or the
     // server did not say. Not displayed, matched or sorted on yet (decision D8).
     readonly expiryTime?: string;
+    // The server's authenticationMethods (v2 only), so search can show a passkey-only entry. Passthrough.
+    readonly authenticationMethods?: string[];
+    // The passkey summary (see EntryPasskey), so search can find an entry by its site (rpId).
+    readonly passkey?: EntryPasskey;
     // Breach status, see Entry.passwordLeaked. Undefined when unknown.
     readonly passwordLeaked?: boolean;
     readonly passwordLeakCount?: number;
@@ -40,6 +44,8 @@ export class EntrySummary {
         this.dbFileName = e.dbFileName || "";
         this.relevanceScore = e.relevanceScore;
         this.expiryTime = e.expiryTime;
+        this.authenticationMethods = e.authenticationMethods;
+        this.passkey = e.passkey;
         this.passwordLeaked = e.passwordLeaked;
         this.passwordLeakCount = e.passwordLeakCount;
         this.fullDetails = e.fullDetails;
@@ -60,6 +66,8 @@ export class EntrySummary {
             uuid: entry.uuid,
             dbFileName: entry.database.fileName,
             expiryTime: entry.expiryTime,
+            authenticationMethods: entry.authenticationMethods,
+            passkey: entry.passkey,
             passwordLeaked: entry.passwordLeaked,
             passwordLeakCount: entry.passwordLeakCount,
             fullDetails: entry,
@@ -105,6 +113,8 @@ export class EntrySummary {
             uuid: lightEntryDto2.uniqueID,
             dbFileName,
             expiryTime: Entry.parseExpiryTime(lightEntryDto2.expiryTime),
+            authenticationMethods: Entry.parseAuthenticationMethods(lightEntryDto2.authenticationMethods),
+            passkey: Entry.parsePasskey(lightEntryDto2.passkey),
             passwordLeaked: Entry.parsePasswordLeaked(lightEntryDto2.passwordLeaked),
             passwordLeakCount: Entry.parsePasswordLeakCount(lightEntryDto2.passwordLeakCount)
         });

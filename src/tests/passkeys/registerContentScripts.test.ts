@@ -4,7 +4,6 @@ import {
     MAIN_SCRIPT_ID,
     PASSKEY_EXCLUDE_MATCHES,
     PASSKEY_MATCHES,
-    UNAVAILABLE_REASON_KEY,
     ensurePasskeyScriptsRegistered,
     passkeyScriptDefinitions,
     type ScriptingApi
@@ -21,7 +20,8 @@ function fakeScripting(stored: any[] = [], failRegister = false) {
     };
     return api;
 }
-const storage = () => ({ set: vi.fn(async () => undefined), remove: vi.fn(async () => undefined) });
+const storage = () => ({ remove: vi.fn(async () => undefined) });
+const LEGACY_KEY = "passkeysUnavailableReason";
 
 describe("passkey content script definitions (13.1, F-18)", () => {
     const defs = passkeyScriptDefinitions();
@@ -58,6 +58,15 @@ describe("ensurePasskeyScriptsRegistered (13.1)", () => {
         expect(api.unregisterContentScripts).toHaveBeenCalledWith({ ids: [BRIDGE_SCRIPT_ID, MAIN_SCRIPT_ID] });
     });
 
+    it("removes the storage key that older versions wrote, on every start", async () => {
+        const st = storage();
+        await ensurePasskeyScriptsRegistered(fakeScripting() as ScriptingApi, st, false);
+        expect(st.remove).toHaveBeenCalledWith([LEGACY_KEY]);
+        const st2 = storage();
+        await ensurePasskeyScriptsRegistered(fakeScripting() as ScriptingApi, st2, true);
+        expect(st2.remove).toHaveBeenCalledWith([LEGACY_KEY]);
+    });
+
     it("the setting on and nothing registered yet: both scripts are registered", async () => {
         const api = fakeScripting([]);
         expect(await ensurePasskeyScriptsRegistered(api as ScriptingApi, storage(), true)).toBe("registered");
@@ -79,11 +88,10 @@ describe("ensurePasskeyScriptsRegistered (13.1)", () => {
         expect(api.updateContentScripts).toHaveBeenCalledTimes(1);
     });
 
-    it("13.1: a browser that rejects world MAIN marks the feature unavailable and unregisters the bridge too", async () => {
+    it("a failed registration does not throw, so start-up can continue, and leaves neither script registered", async () => {
         const api = fakeScripting([], true);
-        const st = storage();
-        expect(await ensurePasskeyScriptsRegistered(api as ScriptingApi, st, true)).toBe("unavailable");
+        await expect(ensurePasskeyScriptsRegistered(api as ScriptingApi, storage(), true)).resolves.toBe("failed");
+        expect(api.registerContentScripts).toHaveBeenCalledTimes(1);
         expect(api.unregisterContentScripts).toHaveBeenCalledWith({ ids: [BRIDGE_SCRIPT_ID, MAIN_SCRIPT_ID] });
-        expect(st.set).toHaveBeenCalledWith({ [UNAVAILABLE_REASON_KEY]: "main-world-unsupported" });
     });
 });

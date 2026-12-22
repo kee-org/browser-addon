@@ -25,6 +25,7 @@ import {
     richPersonalEntry,
     richVault,
     richVaultWithMissingIcon,
+    richVaultWithPasskey,
     richVaultWithWorkCopy,
     vaultWithoutLoginEntry
 } from "../mock/fixtures";
@@ -174,6 +175,29 @@ describe.skipIf(!browserAvailable())("write path, DTO v2 (save from the popup)",
         await waitFor(async () => (await fieldValue(again, "#password")) === "new-pass", {
             description: "the updated password to be autofilled"
         });
+    });
+
+    // C4: the server's authenticationMethods are passthrough. An update sends back the stored value, so a
+    // passkey entry is not rewritten as password-only.
+    it("C4: an update sends back the entry's stored authentication methods, passkey included", async () => {
+        await session.connectVault({ features: V2, databases: richVaultWithPasskey() });
+        const login = await session.openLoginPage("/login");
+        await waitFor(async () => (await fieldValue(login, "#password")) === "personal-pass", {
+            description: "autofill from the stored entry"
+        });
+        await typeInto(login, "#password", "new-pass");
+        const popup = await submitAndOpenPopup(session, login);
+        await session.search(popup, "personal", st => (st.searchResults ?? []).some((r: any) => r.title === "Personal login"));
+        await openEntryEditor(popup, "Personal login");
+        await clickButton(popup, "Update");
+
+        const call = await waitFor(() => session.mock.callsTo("UpdateEntry")[0], { description: "UpdateEntry" });
+        const dto = call.params[0] as any;
+        expect(dto.authenticationMethods).toEqual(["password", "passkey"]);
+
+        // The mock applies the incoming methods on UpdateEntry, as both servers do, so the stored entry keeps them.
+        const stored = session.mock.databases[0].entries.find(e => e.uniqueID === RICH_ENTRY_UUID)!;
+        expect(stored.authenticationMethods).toEqual(["password", "passkey"]);
     });
 
     it("keeps the page 2 field's raw placeholder when the page's DOM field matches it", async () => {

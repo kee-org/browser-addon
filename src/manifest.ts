@@ -144,10 +144,10 @@ export async function getManifest() {
             "gecko": {
                 "id": "keefox@chris.tomlinson",
                 "update_url": "https://raw.githubusercontent.com/kee-org/browser-addon-updates/master/beta/update.json",
-                "strict_min_version": "153.0"
+                "strict_min_version": "158.0"
             }
         },
-        minimum_chrome_version: "123"
+        minimum_chrome_version: "156"
     };
 
     if (!isBeta) {

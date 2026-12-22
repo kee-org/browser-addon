@@ -1,7 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { DISPLAY_LIMIT, isUnsafeCodePoint, sanitiseForDisplay } from "../../dialogs/sanitise";
+import { DISPLAY_LIMIT, isUnsafeCodePoint, sanitiseForDisplay } from "../../common/displaySanitise";
 
+// One test file for the shared sanitiser (src/common/displaySanitise.ts), used by the background's consent
+// context builder and by the dialogs. The background cases (formerly dialogContext.test.ts) are kept below.
 const cp = (code: number) => String.fromCodePoint(code);
+
+describe("background copy of the sanitiser (F-19, 11.2, merged from dialogContext)", () => {
+    it("removes bidi embedding, override and isolate controls and C0/C1 controls", () => {
+        expect(sanitiseForDisplay("pay‮pal.example")).toBe("paypal.example");
+        expect(sanitiseForDisplay("a⁦b⁩c‎d‏e؜f")).toBe("abcdef");
+        expect(sanitiseForDisplay("x\u0000y\u001Fz\u007Fw\u009Fq")).toBe("xyzwq");
+    });
+
+    it("truncates to 64 characters, counting code points", () => {
+        expect(sanitiseForDisplay("a".repeat(100))).toHaveLength(64);
+        expect(Array.from(sanitiseForDisplay("😀".repeat(70)))).toHaveLength(64);
+    });
+
+    it("returns an empty string for non-strings", () => {
+        expect(sanitiseForDisplay(42)).toBe("");
+        expect(sanitiseForDisplay(undefined)).toBe("");
+    });
+});
 
 describe("sanitiseForDisplay (SI-9, F-19, 11.2)", () => {
     it("the display limit is 64 characters", () => {

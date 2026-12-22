@@ -7,6 +7,7 @@ import { commandManager } from "./commands";
 import { fieldHints } from "./fieldHints";
 import { signInFlow } from "./signInFlow";
 import { pageMutationOf, pageStateOf } from "./pageState";
+import { withoutPasskeySummaries } from "./passkeySummaries";
 import {
     browserPopupMessageHandler,
     pageMessageHandler,
@@ -23,6 +24,7 @@ import type { VaultMessage } from "../common/VaultMessage";
 import { KeeNotification } from "../common/KeeNotification";
 import { VaultProtocol } from "../common/VaultProtocol";
 import { SessionType } from "../common/SessionType";
+import { FeatureFlags } from "../common/FeatureFlags";
 import { Action } from "../common/Action";
 import { openPopupWithRetry } from "./popupOpener";
 import { floatingPopup } from "./floatingPopupInstance";
@@ -34,6 +36,7 @@ import {
     type ScreenAnchor
 } from "./floatingPopup";
 import { getPasskeyManager } from "./passkeys/passkeyDeps";
+import { sendPageOffer } from "./passkeys/pageOffer";
 import { Database } from "../common/model/Database";
 import { Entry } from "../common/model/Entry";
 import { SaveEntryResult } from "../common/SaveEntryResult";
@@ -122,7 +125,8 @@ class Kee {
             const pageMutationObj = pageMutation ? JSON.parse(JSON.stringify(pageMutation)) : null;
 
             if (this.browserPopupPort !== excludedPort) tryPostMessage(this.browserPopupPort, mutationObj);
-            if (this.vaultPort !== excludedPort) tryPostMessage(this.vaultPort, mutationObj);
+            // The Kee Vault page gets no passkey summaries (their credential ids are only for the popup).
+            if (this.vaultPort !== excludedPort) tryPostMessage(this.vaultPort, withoutPasskeySummaries(mutationObj));
 
             const foregroundTabState = this.tabStates.get(this.foregroundTabId);
             if (foregroundTabState) {
@@ -342,6 +346,15 @@ class Kee {
                     }
                     this.tabStates.get(tabId).framePorts.set(frameId, p);
                     p.postMessage(connectMessage);
+                    if (frameId === 0) {
+                        let pageOrigin: string | null = null;
+                        try {
+                            pageOrigin = new URL(p.sender.url).origin;
+                        } catch {
+                            // No usable URL: no offer is sent.
+                        }
+                        getPasskeyManager().onTopFramePageConnected(tabId, pageOrigin);
+                    }
                     break;
                 }
                 case "vault": {
@@ -365,7 +378,7 @@ class Kee {
                     // });
 
                     const connectMessage = {
-                        initialState: this.store.state,
+                        initialState: withoutPasskeySummaries(this.store.state),
                         frameId: p.sender.frameId,
                         tabId: p.sender.tab.id,
                         isForegroundTab: p.sender.tab.id === this.foregroundTabId
@@ -581,6 +594,8 @@ class Kee {
             signInFlow.clearAll();
         }
         this.store.updateKeePassDatabases(newDatabases);
+        // Conditional passkey requests that are listening look again, since the databases may now hold credentials (F3).
+        getPasskeyManager().refreshOffers();
         fieldHints.clear();
         this.store.updateActiveKeePassDatabaseIndex(newDatabaseActiveIndex);
         // The search term and results are kept while a database is open. The popup searches the
@@ -677,7 +692,7 @@ class Kee {
         const supportsWebsocketFocus = this.store.state.KeePassDatabases.some(
             db =>
                 db.sessionType === SessionType.Websocket &&
-                db.sessionFeatures.indexOf("KPRPC_OPEN_AND_FOCUS_DATABASE") >= 0
+                FeatureFlags.serverSupportsOpenAndFocusDatabase(db.sessionFeatures)
         );
 
         if (hasWebsocketDBs && !supportsWebsocketFocus) {
@@ -1018,6 +1033,12 @@ class Kee {
         }
 
         KeeLog.debug("Signal handled. @" + sigTime);
+    }
+
+    // Tells a tab's top frame whether a credential is available for a conditional sign-in (F3). Only that frame's port
+    // gets it, and only the boolean.
+    sendSignInOffer(tabId: number, available: boolean) {
+        sendPageOffer(this.tabStates.get(tabId)?.framePorts.get(0), available);
     }
 
     createTabStateIfMissing(tabId: number) {

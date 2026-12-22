@@ -40,7 +40,9 @@ export interface ParsedWrite {
     title: string;
     urls: string[];
     fields: MockField[];
-    // Only AddEntry applies the behaviour and authentication methods. UpdateEntry keeps the stored ones.
+    // Only AddEntry applies the behaviour. Both v2 writes apply authentication methods when the DTO sends
+    // them (the servers apply the incoming value on UpdateEntry too, which is why Kee must send back the
+    // stored value). Absent on an update, the stored value stays.
     behaviour?: WireBehaviour;
     authenticationMethods?: string[];
     // The icon the write sends, or null for none (absent, empty or undecodable).
@@ -282,11 +284,13 @@ export function parseV2Write(
         keepIconWhenAbsent: true,
         expiryTime: expiryFromWire(dto.expiryTime, options.acceptsExpiry)
     };
+    if (dto.authenticationMethods) {
+        parsed.authenticationMethods = stringList(dto.authenticationMethods, "authenticationMethods");
+    } else if (isAdd) {
+        parsed.authenticationMethods = ["password"];
+    }
     if (isAdd) {
         parsed.behaviour = behaviour ?? "Default";
-        parsed.authenticationMethods = dto.authenticationMethods
-            ? stringList(dto.authenticationMethods, "authenticationMethods")
-            : ["password"];
     }
     return parsed;
 }
@@ -395,8 +399,9 @@ export function applyWrite(
             dbFileName: add!.dbFileName
         } as MockEntry);
 
-    // Behaviour and authentication methods are only set when the parser supplies them: AddEntry (v2)
-    // and the v1 flags on both paths. A v2 UpdateEntry keeps the stored values.
+    // Behaviour and authentication methods are only set when the parser supplies them: the behaviour on
+    // AddEntry (v2) and the v1 flags on both paths, and the authentication methods on any v2 write that
+    // sends them. A v2 UpdateEntry with no methods keeps the stored values.
     if (parsed.behaviour !== undefined) base.behaviour = parsed.behaviour;
     if (parsed.authenticationMethods !== undefined) base.authenticationMethods = parsed.authenticationMethods;
     base.title = parsed.title;

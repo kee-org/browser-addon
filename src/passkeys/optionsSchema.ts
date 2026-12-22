@@ -39,6 +39,8 @@ export interface PlainCreateOptions {
     credProps: boolean;
     unsupportedExtensions: boolean;
     hasSignal: boolean;
+    // "conditional" for an auto-upgrade create (F4), null otherwise. Other values are never passed on.
+    mediation: string | null;
 }
 
 export interface PlainGetOptions {
@@ -67,6 +69,8 @@ const CREATE_KEYS = [
     "excludeIds", "attestation", "attachment", "residentKey", "requireResidentKey", "userVerification",
     "credProps", "unsupportedExtensions", "hasSignal"
 ];
+// Optional for create: a page that omits mediation sends no key, which reads as null.
+const CREATE_OPTIONAL_KEYS = ["mediation"];
 const GET_KEYS = [
     "rpIdRequested", "challenge", "timeoutMs", "allowIds", "userVerification", "mediation",
     "unsupportedExtensions", "hasSignal"
@@ -111,6 +115,8 @@ export function readPlainObject(value: unknown, allowed: readonly string[]): Rec
 
 // Returns a copy of a plain array of at most `max` data elements, or null (holes, accessors, extra
 // own properties, foreign prototypes and oversize arrays are all refused).
+// Lists longer than `max` are refused (null), never cut down to `max` entries: truncating would change the RP's
+// semantics, so the call falls through instead (spec 12.2).
 export function readPlainArray(value: unknown, max: number): unknown[] | null {
     try {
         if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return null;
@@ -200,12 +206,13 @@ function readCreateFields(o: Record<string, unknown>): PlainCreateOptions | null
         userVerification: shortStringOf(o.userVerification),
         credProps: boolOf(o.credProps),
         unsupportedExtensions: boolOf(o.unsupportedExtensions),
-        hasSignal: boolOf(o.hasSignal)
+        hasSignal: boolOf(o.hasSignal),
+        mediation: o.mediation === undefined ? null : shortStringOf(o.mediation)
     });
 }
 
 export function parseCreateOptions(value: unknown): PlainCreateOptions | null {
-    const o = readPlainObject(value, CREATE_KEYS);
+    const o = readPlainObject(value, [...CREATE_KEYS, ...CREATE_OPTIONAL_KEYS]);
     return o ? readCreateFields(o) : null;
 }
 

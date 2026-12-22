@@ -119,4 +119,7 @@ export class Config {
     showFieldIcons: boolean;
     // Use Kee for passkeys (WebAuthn). Off by default; a local decision, never synced (PASSKEYS_PLAN 15.4).
     passkeysEnabled: boolean;
+    // Let a site's conditional create add a passkey to the entry Kee just filled, without asking (F4). Off by default;
+    // a local decision, never synced (PASSKEYS_V2 4.4). Needs passkeysEnabled and rememberSignInFlow.
+    passkeysAutoUpgrade: boolean;
 }

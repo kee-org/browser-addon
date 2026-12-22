@@ -73,10 +73,8 @@ function isHiddenByAncestors(el: Element, rect: DOMRect, position: string): bool
 }
 
 export function isVisible(el: Element): boolean {
-    // Browsers that support it (Chrome 121+, Firefox 125+) also cover opacity and CSS visibility
-    if (typeof el.checkVisibility === "function") {
-        if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
-    }
+    // Also covers opacity and CSS visibility, which the computed style checks below do not
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
 
     const style = window.getComputedStyle(el);
     if (

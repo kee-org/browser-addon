@@ -8,6 +8,10 @@ function isEntrySummary(item: Partial<Group> | EntrySummary): item is EntrySumma
     return !!(item as EntrySummary).url;
 }
 
+// Weight of a match on a passkey's site (its RP ID). Lower than the URL weight, so a passkey match ranks
+// below a URL match. Only used when URL search is on, because the RP ID is the site's domain.
+export const PASSKEY_RPID_WEIGHT = 0.5;
+
 export function calculateMatchScore(
     item: EntrySummary | Partial<Group>,
     keywords: string[],
@@ -58,6 +62,13 @@ export function calculateMatchScore(
             }).length > 0
         ) {
             keywordScore += searchConfig.weightURLs;
+        }
+        if (
+            searchConfig.searchURLs &&
+            item.passkey &&
+            item.passkey.rpId.toLowerCase().indexOf(keyword) >= 0
+        ) {
+            keywordScore += PASSKEY_RPID_WEIGHT;
         }
 
         // Increment the relevance score proportionally to the number of keywords

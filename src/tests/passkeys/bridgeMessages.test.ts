@@ -233,7 +233,7 @@ describe("dialog to background messages (6.6)", () => {
         for (const action of ["approve", "cancel", "useBrowser"]) {
             expect(parseDialogToBackground({ kind: "decide", action, trusted: true, focused: true })).not.toBeNull();
         }
-        const selection = { candidateIndex: 0, dbIndex: 1, groupUuid: "0123abcd", mode: "existing", existingIndex: 2 };
+        const selection = { candidateIndex: 0, dbIndex: 1, groupIndex: 3, mode: "existing", existingIndex: 2 };
         expect(parseDialogToBackground({ kind: "decide", action: "approve", trusted: true, focused: false, selection })).not.toBeNull();
         expect(parseDialogToBackground({ kind: "decide", action: "approve", trusted: true, focused: true, selection: undefined })).not.toBeNull();
     });
@@ -277,8 +277,10 @@ const contextCreate = {
     timeoutMs: 60000,
     uv: "discouraged",
     excluded: false,
-    databases: [{ index: 0, name: "Main" }],
-    existingEntries: [{ index: 0, title: "Example login", username: "alice" }]
+    databases: [{ index: 0, name: "Main", defaultGroupIndex: 0 }],
+    groups: [{ index: 0, dbIndex: 0, path: "Root" }],
+    existingEntries: [{ index: 0, title: "Example login", username: "alice", dbIndex: 0 }],
+    defaultExistingIndex: 0
 };
 
 describe("background to dialog messages (6.7)", () => {

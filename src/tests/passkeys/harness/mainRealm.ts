@@ -31,6 +31,8 @@ export function builtinRealm(overrides: Record<string, unknown> = {}): Record<st
         MessageChannel,
         EventTarget,
         AbortSignal,
+        AbortController,
+        Proxy,
         crypto,
         window: win,
         ...overrides

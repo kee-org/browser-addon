@@ -4,8 +4,9 @@
 // getters, and their bytes are copied synchronously. The result is checked by the shared optionsSchema
 // parsers before it is used. Doubt means null, which means fall through. Nothing here throws.
 import { base64urlEncode } from "../base64url";
-import { CHALLENGE_MAX_BYTES, CREDENTIAL_ID_MAX_BYTES, CREDENTIAL_ID_MIN_BYTES, DISPLAY_STRING_MAX_CHARS, LIST_MAX_ENTRIES, ALGS_MAX_ENTRIES, USER_ID_MAX_BYTES, USER_ID_MIN_BYTES } from "../constants";
+import { CHALLENGE_MAX_BYTES, CREDENTIAL_ID_MAX_BYTES, CREDENTIAL_ID_MIN_BYTES, DISPLAY_STRING_MAX_CHARS, LIST_MAX_ENTRIES, ALGS_MAX_ENTRIES, SIGNAL_IDS_MAX, USER_ID_MAX_BYTES, USER_ID_MIN_BYTES } from "../constants";
 import { parseCreateOptions, parseGetOptions, type PlainCreateOptions, type PlainGetOptions } from "../optionsSchema";
+import type { SignalMessage } from "../messages";
 import type { Intrinsics } from "./intrinsics";
 
 export interface Extracted<T> {
@@ -91,7 +92,8 @@ function displayText(I: Intrinsics, value: unknown): string | null {
 }
 
 // Reads a page array of at most `max` entries: the length once, then each index as a data property.
-// Holes, accessors, extra non-index properties and oversize arrays are refused.
+// Holes, accessors, extra non-index properties and oversize arrays are refused. An over-cap list falls through
+// rather than being truncated, because truncating would change the RP's semantics (spec 12.2).
 function readList(I: Intrinsics, value: unknown, max: number): unknown[] | null {
     if (value === undefined || value === null) return [];
     if (!I.isArray(value)) return null;
@@ -203,6 +205,12 @@ function readCommon(I: Intrinsics, pk: Record<string, any>): Draft | null {
 
 // ---- create ---------------------------------------------------------------------------------------
 
+// Create takes one mediation value Kee acts on (F4): "conditional" for an automatic upgrade. Any other value is
+// ignored, as before, so a modal create is handled exactly as it was.
+function createMediationOf(value: unknown): string | null {
+    return value === "conditional" ? "conditional" : null;
+}
+
 function createDraft(I: Intrinsics, options: Record<string, any>, pk: Record<string, any>): Draft | null {
     const rp = readRp(I, pk);
     const user = readUser(I, pk);
@@ -230,6 +238,7 @@ function createDraft(I: Intrinsics, options: Record<string, any>, pk: Record<str
         credProps: extensions.credProps,
         unsupportedExtensions: extensions.unsupported,
         hasSignal: false,
+        mediation: createMediationOf(options.mediation),
         _options: options
     };
 }
@@ -259,10 +268,11 @@ export function extractCreate(I: Intrinsics, options: unknown): Extracted<PlainC
 
 // ---- get ------------------------------------------------------------------------------------------
 
-// Conditional and silent mediation are left to the browser (PASSKEYS_PLAN section 2).
+// Silent mediation is left to the browser (PASSKEYS_PLAN section 2). Conditional mediation is parsed (F3): the
+// wrapper races it with the Kee field icon's answer.
 function mediationOf(value: unknown): string | null | undefined {
     if (value === undefined || value === null) return null;
-    return value === "optional" || value === "required" ? value : undefined;
+    return value === "optional" || value === "required" || value === "conditional" ? value : undefined;
 }
 
 function extractGetUnchecked(I: Intrinsics, options: unknown): Extracted<PlainGetOptions> | null {
@@ -294,6 +304,54 @@ function extractGetUnchecked(I: Intrinsics, options: unknown): Extracted<PlainGe
 export function extractGet(I: Intrinsics, options: unknown): Extracted<PlainGetOptions> | null {
     try {
         return extractGetUnchecked(I, options);
+    } catch {
+        return null;
+    }
+}
+
+// ---- signals (F6) -----------------------------------------------------------------------------------
+
+// Copies the members of a signal argument into plain values. Each member is read once through its own data
+// descriptor, so no page getter runs. Any missing or wrongly typed member throws, and the caller turns that into
+// "post nothing". The bridge and the background check the lengths and encodings again.
+function memberOf(I: Intrinsics, target: object, key: string): unknown {
+    const desc = I.getOwnPropertyDescriptor(target, key);
+    if (!desc || !("value" in desc)) throw new Error("signal member");
+    return desc.value;
+}
+
+function textMember(I: Intrinsics, target: object, key: string): string {
+    const value = memberOf(I, target, key);
+    if (typeof value !== "string") throw new Error("signal text");
+    return value;
+}
+
+// The accepted credential ids: a plain list of strings within the cap (the bridge checks each id).
+function idsMember(I: Intrinsics, target: object, key: string): string[] {
+    const entries = readList(I, memberOf(I, target, key), SIGNAL_IDS_MAX);
+    if (!entries || !entries.every(v => typeof v === "string")) throw new Error("signal ids");
+    return entries as string[];
+}
+
+// Returns the signal's members as a fresh plain object, or null. Never throws. Presence of the members for each
+// kind is checked by the bridge's schema, so an extra or missing member only makes the message be dropped.
+export function extractSignal(I: Intrinsics, kind: SignalMessage["s"], options: unknown): Record<string, unknown> | null {
+    try {
+        if (!isObject(options)) return null;
+        const out: Record<string, unknown> = { s: kind, rpId: textMember(I, options, "rpId") };
+        if (kind === "unknownCredential") {
+            out.credentialId = textMember(I, options, "credentialId");
+        } else if (kind === "allAcceptedCredentials") {
+            out.userId = textMember(I, options, "userId");
+            out.acceptedCredentialIds = idsMember(I, options, "allAcceptedCredentialIds");
+        } else {
+            out.userId = textMember(I, options, "userId");
+            out.name = textMember(I, options, "name");
+            // displayName is optional: absent or undefined is left out, and an accessor is refused.
+            const desc = I.getOwnPropertyDescriptor(options, "displayName");
+            if (desc && (!("value" in desc) || desc.value !== undefined)) out.displayName = textMember(I, options, "displayName");
+        }
+        return out;
     } catch {
         return null;
     }

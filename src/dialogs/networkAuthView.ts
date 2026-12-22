@@ -3,7 +3,7 @@
 // window renders text only (no v-html), so no markup can reach the page.
 
 import type { NetworkAuthContext, NetworkAuthEntryView } from "../common/networkAuthMessages";
-import { sanitiseForDisplay } from "./sanitise";
+import { sanitiseForDisplay } from "../common/displaySanitise";
 
 const ROW_LIMIT = 128;
 const HOST_LIMIT = 256;

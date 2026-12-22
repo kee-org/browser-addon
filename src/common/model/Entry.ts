@@ -18,6 +18,17 @@ function isStepNumber(step: unknown): step is number {
     return Number.isInteger(step) && (step as number) > 0;
 }
 
+// The passkey of a v2 entry, as the server summarises it: no key material. credentialId is the
+// passkey's id (base64url). It is used only to ask the server to remove this passkey (F5), so it is
+// never sent to a page (see withoutPasskeySummaries in background/passkeySummaries.ts). siteUnknown: the site says
+// this passkey no longer exists.
+export interface EntryPasskey {
+    rpId: string;
+    userName: string;
+    credentialId: string;
+    siteUnknown: boolean;
+}
+
 export class Entry {
     // array of URL strings (normally just one is needed
     // but a given entry can be associated with more than one site
@@ -55,6 +66,16 @@ export class Entry {
     // keep the stored expiry, and the outgoing DTO then has no expiryTime member. Only used by
     // Entry.toKPRPCEntryDTO2 when the caller asks for expiry writes.
     readonly expiryChange?: ExpiryChange;
+
+    // The server's authenticationMethods for a v2 entry (for example ["password"], ["passkey"] or
+    // ["password", "passkey"]). Passthrough only: the UI never edits it. It is sent back unchanged on
+    // UpdateEntry (see toKPRPCEntryDTO2), so a save cannot rewrite a passkey entry as password-only.
+    // Undefined for entries from v1 sessions and for new entries, which send ["password"].
+    readonly authenticationMethods?: string[];
+
+    // The passkey on this v2 entry, if it has one (see EntryPasskey). Passthrough data like
+    // authenticationMethods: it is shown in the popup and never sent back to the server.
+    readonly passkey?: EntryPasskey;
 
     // Whether the password appeared in a data breach. Undefined when the status is unknown.
     // Output only: never sent to the server. Shown as a warning in the UI.
@@ -100,6 +121,8 @@ export class Entry {
         this.icon = e.icon || { version: 1, iconImageData: "" };
         this.expiryTime = e.expiryTime;
         this.expiryChange = e.expiryChange;
+        this.authenticationMethods = e.authenticationMethods;
+        this.passkey = e.passkey;
         this.passwordLeaked = e.passwordLeaked;
         this.passwordLeakCount = e.passwordLeakCount;
         this.database = e.database || new Database({});
@@ -135,6 +158,21 @@ export class Entry {
     }
     public static getPasswordField(entry: Entry) {
         return entry.fields.find(f => f.type === "password");
+    }
+
+    // True only when the server's authenticationMethods is exactly ["passkey"]: an entry that holds
+    // nothing but a passkey. Kee never fills such an entry. Works on an EntrySummary too. Case-sensitive,
+    // like the wire values. False when the value is absent (v1 entries, new entries).
+    public static isPasskeyOnly(entry: { authenticationMethods?: string[] }): boolean {
+        const methods = entry?.authenticationMethods;
+        return Array.isArray(methods) && methods.length === 1 && methods[0] === "passkey";
+    }
+
+    // True when the server's authenticationMethods includes "passkey", whether or not the entry also
+    // has a password. Used for the popup chip only, so an entry is never filled or hidden because of it.
+    public static hasPasskey(entry: { authenticationMethods?: string[] }): boolean {
+        const methods = entry?.authenticationMethods;
+        return Array.isArray(methods) && methods.includes("passkey");
     }
 
     // Groups the fields of a multi-step entry by their step. An entry has several steps when its
@@ -191,6 +229,41 @@ export class Entry {
         if (value === undefined) return undefined;
         if (typeof value === "string" && !Number.isNaN(Date.parse(value))) return value;
         KeeLog.warn(`Ignoring invalid entry expiryTime from KeePassRPC: ${String(value)}`);
+        return undefined;
+    }
+
+    // Returns a copy of the server's authenticationMethods if it is an array of strings (an empty
+    // array included), otherwise undefined. An absent value is not logged; any other invalid value is
+    // logged as a warning and dropped.
+    public static parseAuthenticationMethods(value: unknown): string[] | undefined {
+        if (value === undefined) return undefined;
+        if (Array.isArray(value) && value.every(m => typeof m === "string")) return [...value];
+        KeeLog.warn(`Ignoring invalid authenticationMethods from KeePassRPC: ${String(value)}`);
+        return undefined;
+    }
+
+    // Returns a copy of the server's passkey summary when every member is valid, otherwise undefined.
+    // An absent or null value is not logged; any other invalid value is logged as a warning (its
+    // content is never logged, because it contains a credential id).
+    public static parsePasskey(value: unknown): EntryPasskey | undefined {
+        if (value === undefined || value === null) return undefined;
+        const p = value as Record<string, unknown>;
+        if (
+            typeof value === "object" &&
+            !Array.isArray(value) &&
+            typeof p.rpId === "string" && p.rpId.length > 0 && p.rpId.length <= 253 &&
+            typeof p.userName === "string" && p.userName.length <= 512 &&
+            typeof p.credentialId === "string" && /^[A-Za-z0-9_-]{1,1400}$/.test(p.credentialId) &&
+            typeof p.siteUnknown === "boolean"
+        ) {
+            return {
+                rpId: p.rpId,
+                userName: p.userName,
+                credentialId: p.credentialId,
+                siteUnknown: p.siteUnknown
+            };
+        }
+        KeeLog.warn("Ignoring invalid passkey summary from KeePassRPC");
         return undefined;
     }
 
@@ -346,6 +419,8 @@ export class Entry {
             expiryTime: Entry.parseExpiryTime(entryDto.expiryTime),
             passwordLeaked: Entry.parsePasswordLeaked(entryDto.passwordLeaked),
             passwordLeakCount: Entry.parsePasswordLeakCount(entryDto.passwordLeakCount),
+            authenticationMethods: Entry.parseAuthenticationMethods(entryDto.authenticationMethods),
+            passkey: Entry.parsePasskey(entryDto.passkey),
             fields: sortedFields
         });
 
@@ -371,7 +446,11 @@ export class Entry {
     // FeatureFlags.serverSupportsEntryExpiryWrite). Off by default, so an expiry is only ever sent
     // when the caller knows the server takes it. With it off, or with no expiryChange, the member
     // is left out.
-    public static toKPRPCEntryDTO2(entry: Entry, writeExpiry = false) {
+    // The passkey (EntryPasskey) is never written: this method builds the DTO member by member, so a
+    // passkey summary on the entry cannot reach the server through it.
+    // forAdd: the DTO is for AddEntry. Kee only ever adds password entries (passkeys are created by
+    // CreatePasskey), so the stored authenticationMethods of an entry it was copied from are not sent.
+    public static toKPRPCEntryDTO2(entry: Entry, writeExpiry = false, forAdd = false) {
         const entryDto = new EntryDto2();
 
         // The four flags are collapsed into the six server behaviours. The mapping is lossy on
@@ -430,7 +509,12 @@ export class Entry {
         const expiry = writeExpiry ? expiryDtoValue(entry.expiryChange) : undefined;
         if (expiry !== undefined) entryDto.expiryTime = expiry;
         // No uniqueID: the server ignores it on AddEntry and UpdateEntry (T1.7, §1.3).
-        entryDto.authenticationMethods = ["password"];
+        // The stored methods go back as they were read (a copy, so the DTO never shares the model's
+        // array). An entry with none stored (a new entry, or one from a v1 session), and every AddEntry,
+        // gets ["password"].
+        entryDto.authenticationMethods = entry.authenticationMethods && !forAdd
+            ? [...entry.authenticationMethods]
+            : ["password"];
         return entryDto;
     }
 }

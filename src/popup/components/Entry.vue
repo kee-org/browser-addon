@@ -53,6 +53,13 @@ class="mr-3 ml-12 my-0"
                                                 </v-chip>
                                             </span>
                                         </v-col>
+                                        <v-col v-if="hasPasskey" cols="auto" class="d-flex align-center pl-1">
+                                            <span class="flex-shrink-0 d-inline-flex kee-passkey-chip">
+                                                <v-chip size="x-small" label variant="tonal">
+                                                    {{ $i18n("entry_passkey_chip") }}
+                                                </v-chip>
+                                            </span>
+                                        </v-col>
                                         <v-col v-if="expiryInfo" cols="auto" class="d-flex align-center pl-1">
                                             <span class="flex-shrink-0 d-inline-flex kee-expiry-chip">
                                                 <v-tooltip location="top" :open-delay="tooltipDelay" activator="parent">
@@ -89,6 +96,9 @@ variant="elevated" color="secondary" size="x-small" icon
                         <v-container v-if="expanded && !!entrySummary.fullDetails" class="my-0 pa-0 mx-2">
                             <v-sheet v-if="leakDetail" class="text-error text-body-small my-2">{{ leakDetail }}</v-sheet>
                             <v-sheet v-if="expiryExact" class="text-body-small my-2">{{ expiryExact }}</v-sheet>
+                            <PasskeyPanel v-if="passkey" :passkey="passkey" :entry-uuid="entrySummary.uuid"
+                                :db-file-name="entrySummary.dbFileName" :database-name="passkeyDatabaseName"
+                                :passkey-only="passkeyOnly" />
                             <Field v-for="f of allFields" :key="f.uuid" :field="f" :show-step="showStep" />
                             <v-sheet class="my-0" style="display: flex; justify-content: space-between;">
                                 <v-sheet class="text-truncate">
@@ -155,6 +165,7 @@ location="top" :disabled="!entryPathIsLong"
 
 <script lang="ts">
 import Field from "./Field.vue";
+import PasskeyPanel from "./PasskeyPanel.vue";
 import { AddonMessage } from "../../common/AddonMessage";
 import { Port } from "../../common/port";
 import useStore from "../../store";
@@ -162,7 +173,7 @@ import { KeeURL } from "../../common/KeeURL";
 import { Action } from "../../common/Action";
 import { saveStateForExistingEntry } from "../updateTarget";
 import { SaveState } from "../../common/SaveState";
-import { Entry } from "../../common/model/Entry";
+import { Entry, type EntryPasskey } from "../../common/model/Entry";
 import { EntrySummary } from "../../common/model/EntrySummary";
 import { tooltipDelay } from "../../common/Timings";
 import { mapState } from "pinia";
@@ -178,7 +189,7 @@ import { entryDatabaseLabel } from "../entryDatabase";
 import { expandedNeedsDetails } from "../searchRefresh";
 
 export default {
-    components: { Field },
+    components: { Field, PasskeyPanel },
     props: ["entrySummary", "isFirstInAList", "entryIndex", "frameId", "dataIndex"],
     emits: ["move-next-in-list", "move-prev-in-list", "move-out-of-list", "pref-entry-toggle"],
     setup() {
@@ -281,6 +292,25 @@ export default {
         isFlowMatch: function () {
             const e = this.entrySummary as EntrySummary;
             return e.isFlowMatch === true;
+        },
+        // The passkey shown in the Passkey panel. The full entry has the current one once it is loaded, so a
+        // removal is reflected there; the summary's copy is used until then.
+        passkey: function (): EntryPasskey | undefined {
+            const e = this.entrySummary as EntrySummary;
+            return e.fullDetails ? (e.fullDetails as Entry).passkey : e.passkey;
+        },
+        passkeyOnly: function (): boolean {
+            const e = this.entrySummary as EntrySummary;
+            return Entry.isPasskeyOnly(e.fullDetails ?? e);
+        },
+        passkeyDatabaseName: function (): string {
+            const e = this.entrySummary as EntrySummary;
+            return e.fullDetails?.database?.name ?? e.dbFileName;
+        },
+        // An entry with a passkey, alone or next to a password. Shown with a chip; filling is decided
+        // elsewhere (an entry with only a passkey is never filled).
+        hasPasskey: function () {
+            return Entry.hasPasskey(this.entrySummary as EntrySummary);
         },
         // "Step n of m" for an entry matched as one step of a multi-step sign-in, else null.
         stepMarker: function () {

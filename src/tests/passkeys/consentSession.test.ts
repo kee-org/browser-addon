@@ -72,9 +72,10 @@ function fakeHost() {
 const TOKEN = "AAAAAAAAAAAAAAAAAAAAAA";
 const DB = { kind: "context", op: Op.Create, origin: "https://login.example.com", rpId: "login.example.com", idn: false,
     rpNameDisplay: "Example", userNameDisplay: "alice", userDisplayNameDisplay: "Alice", timeoutMs: 120000, uv: Uv.Preferred,
-    excluded: false, databases: [{ index: 0, name: "Main" }, { index: 1, name: "Work" }], existingEntries: [] };
-const ONE_DB = { ...DB, databases: [{ index: 0, name: "Main" }] };
-const EXCLUDED = { ...DB, excluded: true, databases: [{ index: 0, name: "Main" }] };
+    excluded: false, databases: [{ index: 0, name: "Main", defaultGroupIndex: 0 }, { index: 1, name: "Work", defaultGroupIndex: 1 }],
+    groups: [{ index: 0, dbIndex: 0, path: "Root" }, { index: 1, dbIndex: 1, path: "Root" }], existingEntries: [], defaultExistingIndex: -1 };
+const ONE_DB = { ...DB, databases: [{ index: 0, name: "Main", defaultGroupIndex: 0 }], groups: [{ index: 0, dbIndex: 0, path: "Root" }] };
+const EXCLUDED = { ...DB, excluded: true, databases: [{ index: 0, name: "Main", defaultGroupIndex: 0 }], groups: [{ index: 0, dbIndex: 0, path: "Root" }] };
 const GET = { kind: "context", op: Op.Get, origin: "https://login.example.com", rpId: "login.example.com", idn: false,
     rpNameDisplay: "", userNameDisplay: "", userDisplayNameDisplay: "", timeoutMs: 120000, uv: Uv.Discouraged, excluded: false,
     candidates: [
@@ -162,13 +163,19 @@ describe("message production (6.6)", () => {
         for (const m of p.posted) expect(parseDialogToBackground(m), JSON.stringify(m)).not.toBeNull();
     });
 
-    it("F-01: a create approval sends the chosen database index, trusted and focused", () => {
+    it("F-01: a create approval sends the chosen database and its group, trusted and focused", () => {
         const { p, h, session } = setup(DB);
         h.advance(750);
-        session.choose(1);
+        session.chooseDatabase(1);
         session.decide(DialogAction.Approve, { isTrusted: true });
         expect(decided(p.posted)).toEqual([
-            { kind: DialogKind.Decide, action: DialogAction.Approve, trusted: true, focused: true, selection: { dbIndex: 1 } }
+            {
+                kind: DialogKind.Decide,
+                action: DialogAction.Approve,
+                trusted: true,
+                focused: true,
+                selection: { mode: "new", dbIndex: 1, groupIndex: 1 }
+            }
         ]);
     });
 
@@ -176,7 +183,7 @@ describe("message production (6.6)", () => {
         const { p, h, session } = setup(ONE_DB);
         h.advance(750);
         session.decide(DialogAction.Approve, { isTrusted: true });
-        expect(decided(p.posted)[0].selection).toEqual({ dbIndex: 0 });
+        expect(decided(p.posted)[0].selection).toEqual({ mode: "new", dbIndex: 0, groupIndex: 0 });
     });
 
     it("F-01: a get with several candidates has nothing pre-selected", () => {
@@ -291,6 +298,19 @@ describe("message production (6.6)", () => {
         p.deliver({ kind: DialogKind.State, phase: DialogPhase.Error, errorCode: "PASSKEY_INTERNAL" });
         expect(session.snapshot().phase).toBe("error");
     });
+
+    it("Option B: the error code of the error phase is carried to the snapshot, and cleared by any other phase", () => {
+        const { p, session } = setup(DB);
+        expect(session.snapshot().errorCode).toBeNull();
+        p.deliver({ kind: DialogKind.State, phase: DialogPhase.Error, errorCode: "PASSKEY_SIGNATURE_INVALID" });
+        expect(session.snapshot()).toMatchObject({ phase: "error", errorCode: "PASSKEY_SIGNATURE_INVALID" });
+    });
+
+    it("Option B: an error message with no code leaves errorCode null", () => {
+        const { p, session } = setup(DB);
+        p.deliver({ kind: DialogKind.State, phase: DialogPhase.Error });
+        expect(session.snapshot()).toMatchObject({ phase: "error", errorCode: null });
+    });
 });
 
 describe("takeTokenFromLocation (F-01, 11.1)", () => {
@@ -314,5 +334,156 @@ describe("takeTokenFromLocation (F-01, 11.1)", () => {
         expect(takeTokenFromLocation(fakeLocation("#x=" + TOKEN), history)).toBeNull();
         expect(calls).toHaveLength(4);
         expect(calls.every(url => !url.includes("#"))).toBe(true);
+    });
+});
+
+describe("the consent window when the worker's port goes away", () => {
+    it("closes the window (the request is over with the worker)", () => {
+        const p = fakePort();
+        const h = fakeHost();
+        let closed = 0;
+        const host: ConsentHost = { ...h.host, closeWindow: () => void (closed += 1) };
+        const session = new PasskeyConsentSession(p.port, host);
+        session.start(TOKEN);
+        p.deliver(DB);
+        expect(closed).toBe(0);
+        p.drop();
+        expect(closed).toBe(1);
+        expect(session.snapshot().phase).toBe("closed");
+    });
+
+    it("works without a closeWindow hook (the host may not provide one)", () => {
+        const p = fakePort();
+        const session = new PasskeyConsentSession(p.port, fakeHost().host);
+        session.start(TOKEN);
+        expect(() => p.drop()).not.toThrow();
+    });
+});
+
+// ---- create: the "Save to" choices (F2) ---------------------------------------------------------
+
+const SAVE_DB = {
+    ...DB,
+    databases: [
+        { index: 0, name: "Main", defaultGroupIndex: 0 },
+        { index: 1, name: "Work", defaultGroupIndex: 3 }
+    ],
+    groups: [
+        { index: 0, dbIndex: 0, path: "Root" },
+        { index: 1, dbIndex: 0, path: "Root / Work" },
+        { index: 2, dbIndex: 1, path: "Root" },
+        { index: 3, dbIndex: 1, path: "Root / Archive" }
+    ],
+    existingEntries: [
+        { index: 0, title: "Example", username: "bob", dbIndex: 0 },
+        { index: 1, title: "Example 2", username: "alice", dbIndex: 1 }
+    ],
+    defaultExistingIndex: -1
+};
+
+describe("create: the Save to choices (F2)", () => {
+    it("a new entry defaults to the first database and its default group", () => {
+        const { session, h } = setup(SAVE_DB);
+        h.advance(750);
+        expect(session.snapshot().saveTo).toEqual({ mode: "new", dbIndex: 0, groupIndex: 0, existingIndex: 0 });
+    });
+
+    it("changing the database resets the group to that database's default", () => {
+        const { session, h } = setup(SAVE_DB);
+        h.advance(750);
+        session.chooseGroup(1);
+        expect(session.snapshot().saveTo?.groupIndex).toBe(1);
+        session.chooseDatabase(1);
+        expect(session.snapshot().saveTo).toMatchObject({ dbIndex: 1, groupIndex: 3 });
+    });
+
+    it("a group from another database is ignored", () => {
+        const { session, h } = setup(SAVE_DB);
+        h.advance(750);
+        session.chooseGroup(2);
+        expect(session.snapshot().saveTo?.groupIndex).toBe(0);
+    });
+
+    it("a new entry approval sends the database and the flat group index", () => {
+        const { p, h, session } = setup(SAVE_DB);
+        h.advance(750);
+        session.chooseDatabase(1);
+        session.chooseGroup(2);
+        session.chooseGroup(3);
+        session.decide(DialogAction.Approve, { isTrusted: true });
+        expect(decided(p.posted)[0].selection).toEqual({ mode: "new", dbIndex: 1, groupIndex: 3 });
+    });
+
+    it("choosing an existing entry and approving sends only the existing index", () => {
+        const { p, h, session } = setup(SAVE_DB);
+        h.advance(750);
+        session.chooseSaveMode("existing");
+        session.chooseExisting(1);
+        session.decide(DialogAction.Approve, { isTrusted: true });
+        expect(decided(p.posted)[0].selection).toEqual({ mode: "existing", existingIndex: 1 });
+    });
+
+    it("a default existing entry selects the existing mode and is approvable as it stands", () => {
+        const { p, h, session } = setup({ ...SAVE_DB, defaultExistingIndex: 1 });
+        h.advance(750);
+        expect(session.snapshot().saveTo).toMatchObject({ mode: "existing", existingIndex: 1 });
+        session.decide(DialogAction.Approve, { isTrusted: true });
+        expect(decided(p.posted)[0].selection).toEqual({ mode: "existing", existingIndex: 1 });
+    });
+
+    it("with no existing entries the existing mode cannot be chosen", () => {
+        const { session, h } = setup({ ...SAVE_DB, existingEntries: [], defaultExistingIndex: -1 });
+        h.advance(750);
+        session.chooseSaveMode("existing");
+        expect(session.snapshot().saveTo?.mode).toBe("new");
+    });
+
+    it("the Save to choices do nothing before the window is ready", () => {
+        const { session } = setup();
+        session.chooseDatabase(1);
+        expect(session.snapshot().saveTo).toBeNull();
+    });
+
+    it("get ignores the Save to choices", () => {
+        const { session, h } = setup(GET);
+        h.advance(750);
+        session.chooseDatabase(1);
+        expect(session.snapshot().saveTo).toBeNull();
+    });
+});
+
+describe("the background says the request is closed (PASSKEYS_V2 4.1)", () => {
+    it("closes the page after the context has arrived, and the phase is closed", () => {
+        const p = fakePort();
+        const h = fakeHost();
+        let closed = 0;
+        const session = new PasskeyConsentSession(p.port, { ...h.host, closeWindow: () => void (closed += 1) });
+        session.start(TOKEN);
+        p.deliver(DB);
+        p.deliver({ kind: DialogKind.State, phase: DialogPhase.Closed });
+        expect(closed).toBe(1);
+        expect(session.snapshot().phase).toBe("closed");
+    });
+
+    it("closes the page even when the context never arrived (the request ended while the page was opening)", () => {
+        const p = fakePort();
+        const h = fakeHost();
+        let closed = 0;
+        const session = new PasskeyConsentSession(p.port, { ...h.host, closeWindow: () => void (closed += 1) });
+        session.start(TOKEN);
+        p.deliver({ kind: DialogKind.State, phase: DialogPhase.Closed });
+        expect(closed).toBe(1);
+        expect(session.snapshot().phase).toBe("closed");
+    });
+
+    it("the closed message after a finished request is not shown as an error", () => {
+        const p = fakePort();
+        const h = fakeHost();
+        const session = new PasskeyConsentSession(p.port, h.host);
+        session.start(TOKEN);
+        p.deliver(DB);
+        p.deliver({ kind: DialogKind.State, phase: DialogPhase.Done });
+        p.deliver({ kind: DialogKind.State, phase: DialogPhase.Closed });
+        expect(session.snapshot().phase).toBe("done");
     });
 });

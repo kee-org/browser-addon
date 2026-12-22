@@ -10,8 +10,14 @@ import { configManager } from "../common/ConfigManager";
 import { Config } from "../common/config";
 import { WebsocketSessionManager } from "./WebsocketSession";
 import { CustomPasswordProfile, DatabaseAndIconsDto2, DatabaseDto, DatabaseDto2, EntryDto, EntryDto2 } from "../common/model/KPRPCDTOs";
-import { FeatureFlags } from "../common/FeatureFlags";
-import { e2eEventSessionAdmitted, passkeySessionAdmitted } from "./passkeys/sessionGating";
+import {
+    FeatureFlags,
+    KPRPC_FEATURE_DTO_V2_R2,
+    KPRPC_FEATURE_ENTRY_URL_REPLACEMENT,
+    serverAdvertises
+} from "../common/FeatureFlags";
+import { passkeySessionAdmitted } from "./passkeys/sessionGating";
+import { refreshPasskeyCapabilities } from "./passkeys/capabilities";
 import { Database } from "../common/model/Database";
 import { Entry } from "../common/model/Entry";
 import { DatabaseSummary } from "../common/model/DatabaseSummary";
@@ -128,14 +134,14 @@ export class jsonrpcClient {
         return this.kprpcClient.eventSessionMessageFromPage(data);
     }
 
-    // Sessions that may serve passkey RPCs (SI-26, 15.2). Production admits only the WebSocket session that
-    // advertises the passkey feature. Event sessions are admitted only in e2e builds.
+    // Sessions that may serve passkey RPCs (C1, SI-26, 15.2). The WebSocket session is admitted when it advertises
+    // the feature. An event session is admitted only when the Kee Vault port came from a Kee Vault origin.
     passkeySessions(): (WebsocketSessionManager | EventSessionManager)[] {
         const websocket = this.kprpcClient.getSessionManagerByType(SessionType.Websocket);
-        const eventAllowed = e2eEventSessionAdmitted();
+        const vaultPortUrl = kee.vaultPort?.sender?.url;
         return this.kprpcClient
             .getManagersForActiveSessions()
-            .filter(sm => passkeySessionAdmitted(sm.features(), sm === websocket, eventAllowed));
+            .filter(sm => passkeySessionAdmitted(sm.features(), sm === websocket ? "websocket" : "event", vaultPortUrl));
     }
 
     // One JSON-RPC call to one passkey-capable session. The caller passes the session object it was given (F-10).
@@ -253,17 +259,18 @@ export class jsonrpcClient {
 
     // The DTO for a write to this session. An expiry is only sent to a server that advertises the
     // expiry write flag (v1 payloads never carry one).
-    private writeDtoFor(entry: Entry, sessionManager: EventSessionManager | WebsocketSessionManager) {
+    private writeDtoFor(entry: Entry, sessionManager: EventSessionManager | WebsocketSessionManager, forAdd: boolean) {
         if (!sessionManager.isDtoV2Mode()) return Entry.toKPRPCEntryDTO(entry);
         return Entry.toKPRPCEntryDTO2(
             entry,
-            FeatureFlags.serverSupportsEntryExpiryWrite(sessionManager.features())
+            FeatureFlags.serverSupportsEntryExpiryWrite(sessionManager.features()),
+            forAdd
         );
     }
 
     async addLogin(entry: Entry, parentUUID: string, dbFileName: string) {
         const sessionManager = this.sessionManagerForFilename(dbFileName);
-        const jslogin = this.writeDtoFor(entry, sessionManager);
+        const jslogin = this.writeDtoFor(entry, sessionManager, true);
         const sessionResponses = await this.kprpcClient.request(
             [sessionManager],
             sessionManager.isDtoV2Mode() ? "AddEntry" : "AddLogin",
@@ -283,11 +290,9 @@ export class jsonrpcClient {
 
     async updateLogin(entry: Entry, oldLoginUUID: string, dbFileName: string) {
         const sessionManager = this.sessionManagerForFilename(dbFileName);
-        const jslogin = this.writeDtoFor(entry, sessionManager);
+        const jslogin = this.writeDtoFor(entry, sessionManager, false);
 
-        const urlMergeMode = sessionManager
-            .features()
-            .some(f => f === "KPRPC_FEATURE_ENTRY_URL_REPLACEMENT")
+        const urlMergeMode = serverAdvertises(sessionManager.features(), KPRPC_FEATURE_ENTRY_URL_REPLACEMENT)
             ? 5
             : 2;
         const sessionResponses = await this.kprpcClient.request([sessionManager], sessionManager.isDtoV2Mode() ? "UpdateEntry" : "UpdateLogin", [
@@ -515,6 +520,12 @@ export class jsonrpcClient {
         }
         this.logIconDiagnostics(sessionResponses.map(s => ({ v: s.v, sr: s.sr })), dbs);
         kee.updateKeePassDatabases(dbs);
+        // Fire-and-forget (V2-C2): refresh the passkey capabilities of the admitted sessions after every
+        // database refresh. It never rejects and is not awaited, so it cannot delay or break this refresh.
+        void refreshPasskeyCapabilities(
+            (session, method, params) => this.sendPasskeyRpc(session as never, method, params),
+            () => this.passkeySessions()
+        );
 
         // Desktop servers (WebSocket) do not bundle the settings with the database list so we have
         // to ask for them. A failure here must never break the database refresh.
@@ -542,7 +553,7 @@ export class jsonrpcClient {
         try {
             for (const { v, sr } of sessions) {
                 KeeLog.info(
-                    `Icons: session type ${sr.sessionType} uses DTO v${v}; server advertises DTO_V2_R2=${sr.features?.includes("KPRPC_FEATURE_DTO_V2_R2")}`
+                    `Icons: session type ${sr.sessionType} uses DTO v${v}; server advertises DTO_V2_R2=${sr.features ? serverAdvertises(sr.features, KPRPC_FEATURE_DTO_V2_R2) : undefined}`
                 );
             }
             for (const db of dbs) {

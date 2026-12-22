@@ -3,8 +3,8 @@
 // field the user has just clicked (the field icon click focuses the field, which is what shows it).
 // So when the first attempt fails, the page frames are asked to blur their focused text field (which
 // closes such a dropdown), and the popup is opened again a moment later. Only then does the caller's
-// fallback run. Firefox 149+ and Chromium 127+ need no user gesture for openPopup, so the retry can
-// wait. (The caller may look up the tab's window before the first attempt for the same reason.)
+// fallback run. Both supported browsers (Firefox 158+, Chrome 156+) have openPopup and need no user
+// gesture for it, so the retry can wait.
 // No kee import here, so the logic can be tested on its own.
 
 // How long to wait after asking the page to blur its field before trying again. Long enough for the
@@ -12,11 +12,11 @@
 export const POPUP_RETRY_DELAY_MS = 300;
 
 export interface PopupOpenerDeps {
-    // chrome.action.openPopup, or undefined where the browser does not have it
-    openPopup: (() => Promise<unknown> | void) | undefined;
+    // chrome.action.openPopup
+    openPopup: () => Promise<unknown> | void;
     // Asks the page to close whatever the browser shows over it. Must not throw.
     dismissPageOverlays: () => void;
-    // Called once, with the reason, when the popup could not be opened
+    // Called once, with the reason, when the popup could not be opened (after the retry)
     fallback: (reason: unknown) => void;
     // Progress messages. A failed first attempt is "warn", the rest "debug".
     log?: (message: string, level: "debug" | "warn") => void;
@@ -29,10 +29,6 @@ export function openPopupWithRetry(deps: PopupOpenerDeps): Promise<boolean> {
     const { openPopup, dismissPageOverlays, fallback } = deps;
     const log = deps.log ?? (() => undefined);
     const delayMs = deps.delayMs ?? POPUP_RETRY_DELAY_MS;
-    if (!openPopup) {
-        fallback("not supported by this browser");
-        return Promise.resolve(false);
-    }
     log("Opening the Kee popup (attempt 1)", "debug");
     let first: Promise<unknown>;
     try {

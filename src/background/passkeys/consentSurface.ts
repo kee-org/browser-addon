@@ -1,5 +1,7 @@
-// Opens, closes and refocuses the windows the passkey flow uses (PASSKEYS_PLAN 11.1, F-13). The
-// window APIs are injected so this module has no global dependencies.
+// Shows, closes and refocuses the consent surface and the windows the passkey flow uses (PASSKEYS_PLAN
+// 11.1, F-13, PASSKEYS_V2 4.1). The consent page is shown in the toolbar popup of the request's tab when
+// the browser allows it, and in a popup window otherwise. The browser APIs are injected, so this module
+// has no global dependencies.
 
 export interface WindowsApi {
     create(info: { type: "popup"; focused: boolean; width: number; height: number; url: string }): Promise<{ id?: number }>;
@@ -7,10 +9,17 @@ export interface WindowsApi {
     update(windowId: number, info: { focused: boolean }): Promise<unknown>;
 }
 
+// The toolbar popup calls (chrome.action). setPopup overrides the popup of one tab only.
+export interface ActionApi {
+    setPopup(details: { tabId: number; popup: string }): Promise<unknown>;
+    openPopup(options: { windowId: number }): Promise<unknown>;
+}
+
 export interface TabsApi {
     update(tabId: number, info: { active: boolean }): Promise<unknown>;
 }
 
+// Sized for the fallback window. The toolbar popup sizes itself to the page, within the browser's limits.
 export const CONSENT_WINDOW_WIDTH = 460;
 export const CONSENT_WINDOW_HEIGHT = 560;
 

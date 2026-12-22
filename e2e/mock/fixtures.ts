@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomBytes } from "crypto";
 import {
     MockDatabase,
     MockEntry,
@@ -273,7 +274,31 @@ export function breachVault(): MockDatabase[] {
     ];
 }
 
+// C5: the default vault plus a passkey-only entry for the login page. Kee must not fill it, and it
+// must still be listed in popup search with a Passkey chip. Its password is empty, as a passkey-only
+// entry has none. "Personal login" is still the only entry that can be filled.
+export function vaultWithPasskeyOnly(): MockDatabase[] {
+    const vault = defaultVault();
+    vault[0].entries.push({
+        uniqueID: "ZW50cnktcGFzc2tleS0wMDE=",
+        title: "Passkey login",
+        urls: ["https://login.example.com/"],
+        behaviour: "Default",
+        authenticationMethods: ["passkey"],
+        fields: defaultLoginFields("passkey-user", ""),
+        dbFileName: "personal.kdbx"
+    });
+    return vault;
+}
+
 // The rich vault, with the icon reference of "Personal login" set to one the database does not have.
+// The rich vault whose personal entry also has a passkey, so an update must send both methods back.
+export function richVaultWithPasskey(): MockDatabase[] {
+    const vault = richVault();
+    vault[0].entries[0].authenticationMethods = ["password", "passkey"];
+    return vault;
+}
+
 export function richVaultWithMissingIcon(): MockDatabase[] {
     const vault = richVault();
     vault[0].entries[0].iconRefId = MISSING_ICON_REF;
@@ -525,4 +550,52 @@ export function httpAuthVault(entries: Array<{ title: string; username: string; 
             }))
         }
     ];
+}
+
+// The rich vault whose personal entry holds a stored passkey for localhost (F5): the password stays, and the
+// passkey can be removed from it. The key is generated here and never leaves the mock except as signatures.
+export function vaultWithStoredPasskey(): MockDatabase[] {
+    const vault = richVaultWithPasskey();
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    vault[0].entries[0].passkey = {
+        credentialId: randomBytes(32),
+        privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        rpId: "localhost",
+        userHandle: randomBytes(16),
+        userName: "alice@example.test",
+        createdAt: "2026-01-01T00:00:00Z"
+    };
+    return vault;
+}
+
+// The passkey scenarios' empty database, with a recycle bin group (F5: a passkey-only entry can be moved there).
+export function passkeyVaultWithRecycleBin(): MockDatabase[] {
+    const [db] = passkeyVault();
+    db.groups = [{ uniqueID: "cmVjeWNsZS1iaW4=", title: "Recycle Bin", recycleBin: true }];
+    return [db];
+}
+
+// The F4 scenarios: one login entry for the origin of the test's sign-in page, with a password and no passkey.
+export const UPGRADE_ENTRY_TITLE = "Upgrade test login";
+export const UPGRADE_USER_NAME = "alice@example.test";
+export const UPGRADE_PASSWORD = "upgrade-pass-1";
+export function upgradeVault(origin: string): MockDatabase[] {
+    const [db] = passkeyVault();
+    db.entries = [
+        {
+            uniqueID: "dXBncmFkZS1lbnRyeS0wMDE=",
+            title: UPGRADE_ENTRY_TITLE,
+            urls: [`${origin}/`],
+            behaviour: "Default",
+            fields: defaultLoginFields(UPGRADE_USER_NAME, UPGRADE_PASSWORD),
+            dbFileName: "personal.kdbx"
+        }
+    ];
+    return [db];
+}
+
+// One empty database for the passkey scenarios. The passkeys the tests create are its only entries,
+// and a single database means the create dialog has no choice to make.
+export function passkeyVault(): MockDatabase[] {
+    return [{ name: "Personal", fileName: "personal.kdbx", active: true, customIcons: [], entries: [] }];
 }

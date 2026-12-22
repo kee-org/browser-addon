@@ -1,14 +1,15 @@
 // Dynamic registration of the two passkey content scripts (PASSKEYS_PLAN 13.1, F-18). The scripts are
 // never listed in the manifest and are never injected with executeScript. Registration follows the
-// passkeysEnabled setting. If the browser rejects world "MAIN" (Firefox 126-127), the feature is
-// marked unavailable, and the bridge is unregistered as well.
+// passkeysEnabled setting. Every supported browser accepts world "MAIN", so there is no fallback.
 
+import { KeeLog } from "../../common/Logger";
 import { KEE_VAULT_URL_PATTERNS } from "../../common/vaultUrls";
 
 export const BRIDGE_SCRIPT_ID = "kee-passkeys-bridge";
 export const MAIN_SCRIPT_ID = "kee-passkeys-main";
-export const UNAVAILABLE_REASON_KEY = "passkeysUnavailableReason";
-export const MAIN_WORLD_UNSUPPORTED = "main-world-unsupported";
+// Written by Kee versions that could not register the MAIN-world script. Nothing reads it any more.
+// It is removed on every start so old installs do not keep it.
+const LEGACY_UNAVAILABLE_REASON_KEY = "passkeysUnavailableReason";
 
 // Top-level http(s) documents only (F-18: IP literals always fall through, so they are not injected).
 export const PASSKEY_MATCHES = ["https://*/*", "http://localhost/*", "http://*.localhost/*"];
@@ -50,11 +51,10 @@ export interface ScriptingApi {
 }
 
 export interface SettingsStorageApi {
-    set(items: Record<string, unknown>): Promise<void>;
     remove(keys: string[]): Promise<void>;
 }
 
-export type PasskeyRegistrationResult = "registered" | "disabled" | "unavailable";
+export type PasskeyRegistrationResult = "registered" | "disabled" | "failed";
 
 const ALL_IDS = [BRIDGE_SCRIPT_ID, MAIN_SCRIPT_ID];
 
@@ -73,11 +73,6 @@ function sameDefinition(stored: PasskeyScriptDefinition, wanted: PasskeyScriptDe
     return pick(stored) === pick(wanted);
 }
 
-async function disableAll(api: ScriptingApi, storage: SettingsStorageApi): Promise<void> {
-    await quietly(() => api.unregisterContentScripts({ ids: ALL_IDS }));
-    await quietly(() => storage.remove([UNAVAILABLE_REASON_KEY]));
-}
-
 async function applyWanted(api: ScriptingApi): Promise<void> {
     const wanted = passkeyScriptDefinitions();
     const stored = await api.getRegisteredContentScripts({ ids: ALL_IDS });
@@ -88,23 +83,25 @@ async function applyWanted(api: ScriptingApi): Promise<void> {
     if (toUpdate.length > 0) await api.updateContentScripts(toUpdate);
 }
 
-// Idempotent. Called at every worker start, on install, and when the setting changes.
+// Idempotent. Called at every worker start, on install, and when the setting changes. Never throws:
+// the worker start-up waits for this, and a failure here must not stop Kee starting.
 export async function ensurePasskeyScriptsRegistered(
     api: ScriptingApi,
     storage: SettingsStorageApi,
     enabled: boolean
 ): Promise<PasskeyRegistrationResult> {
+    await quietly(() => storage.remove([LEGACY_UNAVAILABLE_REASON_KEY]));
     if (!enabled) {
-        await disableAll(api, storage);
+        await quietly(() => api.unregisterContentScripts({ ids: ALL_IDS }));
         return "disabled";
     }
     try {
         await applyWanted(api);
-        await quietly(() => storage.remove([UNAVAILABLE_REASON_KEY]));
         return "registered";
-    } catch {
+    } catch (e) {
+        // Leave neither script registered rather than one without the other.
+        KeeLog.error("Failed to register the passkey content scripts", e);
         await quietly(() => api.unregisterContentScripts({ ids: ALL_IDS }));
-        await quietly(() => storage.set({ [UNAVAILABLE_REASON_KEY]: MAIN_WORLD_UNSUPPORTED }));
-        return "unavailable";
+        return "failed";
     }
 }

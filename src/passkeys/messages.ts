@@ -14,13 +14,15 @@ import {
     CREDENTIAL_ID_MAX_BYTES,
     CREDENTIAL_ID_MIN_BYTES,
     DISPLAY_STRING_MAX_CHARS,
-    GROUP_UUID_MAX_CHARS,
+    GROUP_LIST_MAX,
     INDEX_MAX,
     LIST_MAX_ENTRIES,
     MESSAGE_MAX_CHARS,
     ORIGIN_MAX_LENGTH,
     RESULT_BLOB_MAX_BYTES,
-    RP_ID_MAX_LENGTH
+    RP_ID_MAX_LENGTH,
+    SIGNAL_IDS_MAX,
+    SIGNAL_TEXT_MAX_BYTES
 } from "./constants";
 import { base64urlOf, boolOf, intOf, listOf, parseCreateOptions, parseGetOptions, parseHints, readPlainArray, readPlainObject, strOf } from "./optionsSchema";
 import type { PlainCreateOptions, PlainGetOptions, PlainHints } from "./optionsSchema";
@@ -31,7 +33,8 @@ export const enum MainKind {
     Pong = "pong",
     Begin = "begin",
     Abort = "abort",
-    Decision = "decision"
+    Decision = "decision",
+    Signal = "signal"
 }
 
 export const enum BridgeKind {
@@ -44,7 +47,8 @@ export const enum BridgeKind {
     Claim = "claim",
     QueryFocus = "queryFocus",
     Decision = "decision",
-    Result = "result"
+    Result = "result",
+    Signal = "signal"
 }
 
 export const enum DialogKind {
@@ -74,7 +78,9 @@ export const enum Decided {
 export const enum DialogAction {
     Approve = "approve",
     Cancel = "cancel",
-    UseBrowser = "useBrowser"
+    UseBrowser = "useBrowser",
+    // Conditional requests only (F3): hand the request back to the field and show the normal password matches.
+    ShowPasswords = "showPasswords"
 }
 
 export const enum SelectionMode {
@@ -85,7 +91,9 @@ export const enum SelectionMode {
 export const enum DialogPhase {
     Signing = "signing",
     Done = "done",
-    Error = "error"
+    Error = "error",
+    // The request has ended (any terminal state). The consent page closes itself (popup or window).
+    Closed = "closed"
 }
 
 export const enum Uv {
@@ -117,12 +125,23 @@ const intCheck = (min: number, max: number): Check => value => intOf(value, min,
 const strCheck = (max: number): Check => value => strOf(value, max);
 const callIdCheck = intCheck(0, CALL_ID_MAX);
 const indexCheck = intCheck(0, INDEX_MAX);
+// -1 means "no default": the list the default refers to is empty.
+const defaultIndexCheck = intCheck(-1, INDEX_MAX);
 const tokenCheck: Check = value => base64urlOf(value, 16, 16);
 const credentialIdCheck: Check = value => base64urlOf(value, CREDENTIAL_ID_MIN_BYTES, CREDENTIAL_ID_MAX_BYTES);
 const blobCheck: Check = value => base64urlOf(value, 1, RESULT_BLOB_MAX_BYTES);
 const signatureCheck: Check = value => base64urlOf(value, 8, 72);
 const spkiCheck: Check = value => base64urlOf(value, 91, 91);
 const userHandleCheck: Check = value => (value === null ? null : base64urlOf(value, 1, 64));
+const userIdCheck: Check = value => base64urlOf(value, 1, 64);
+const rpIdCheck: Check = value => strOf(value, RP_ID_MAX_LENGTH);
+const acceptedIdsCheck: Check = value => listOf(value, SIGNAL_IDS_MAX, credentialIdCheck);
+// Text of 1 to SIGNAL_TEXT_MAX_BYTES UTF-8 bytes (a UTF-16 unit is at least one byte, so the length is checked first).
+const signalTextCheck = (min: number): Check => value => {
+    if (typeof value !== "string" || value.length > SIGNAL_TEXT_MAX_BYTES) return undefined;
+    const bytes = new TextEncoder().encode(value).length;
+    return bytes >= min && bytes <= SIGNAL_TEXT_MAX_BYTES ? value : undefined;
+};
 const rejectCheck: Check = value => (isRejectCode(value) ? value : undefined);
 const errorCodeCheck: Check = value => (typeof value === "string" && /^[A-Z_]{1,64}$/.test(value) ? value : undefined);
 const transportsCheck: Check = value => {
@@ -200,7 +219,7 @@ const OPTIONS_CHECK = anyValue;
 const SELECTION_SPEC: Spec = {
     candidateIndex: opt(indexCheck),
     dbIndex: opt(indexCheck),
-    groupUuid: opt(strCheck(GROUP_UUID_MAX_CHARS)),
+    groupIndex: opt(indexCheck),
     mode: opt(oneOf([SelectionMode.New, SelectionMode.Existing])),
     existingIndex: opt(indexCheck)
 };
@@ -214,8 +233,10 @@ const CANDIDATE_SPEC: Spec = {
     createdAt: strCheck(40)
 };
 
-const DATABASE_SPEC: Spec = { index: indexCheck, name: strCheck(512) };
-const EXISTING_SPEC: Spec = { index: indexCheck, title: strCheck(512), username: strCheck(512) };
+// The dialog never sees group uuids: a group is chosen by its index in the flat `groups` list.
+const DATABASE_SPEC: Spec = { index: indexCheck, name: strCheck(512), defaultGroupIndex: defaultIndexCheck };
+const GROUP_SPEC: Spec = { index: indexCheck, dbIndex: indexCheck, path: strCheck(512) };
+const EXISTING_SPEC: Spec = { index: indexCheck, title: strCheck(512), username: strCheck(512), dbIndex: indexCheck };
 
 const CONTEXT_SPEC: Spec = {
     kind: lit(DialogKind.Context),
@@ -229,23 +250,46 @@ const CONTEXT_SPEC: Spec = {
     timeoutMs: intCheck(0, 300000),
     uv: oneOf([Uv.Required, Uv.Preferred, Uv.Discouraged]),
     excluded: boolCheck,
+    // Conditional get only (F3): the request came from a conditional call, and the clicked frame has password matches.
+    conditional: opt(boolCheck),
+    passwordsAvailable: opt(boolCheck),
     candidates: opt(listCheck(LIST_MAX_ENTRIES, CANDIDATE_SPEC)),
     databases: opt(listCheck(LIST_MAX_ENTRIES, DATABASE_SPEC)),
-    existingEntries: opt(listCheck(LIST_MAX_ENTRIES, EXISTING_SPEC))
+    groups: opt(listCheck(GROUP_LIST_MAX, GROUP_SPEC)),
+    existingEntries: opt(listCheck(LIST_MAX_ENTRIES, EXISTING_SPEC)),
+    defaultExistingIndex: opt(defaultIndexCheck)
 };
 
-// A get context lists candidates only; a create context lists databases and existing entries only.
+// A get context lists candidates only. A create context lists databases, groups and existing entries
+// (with the default existing index) and no candidates.
+const CREATE_ONLY_KEYS = ["databases", "groups", "existingEntries", "defaultExistingIndex"];
 function contextShapePost(record: Record<string, unknown>) {
     const has = (key: string) => Object.prototype.hasOwnProperty.call(record, key);
-    if (record.op === Op.Create) return has("databases") && has("existingEntries") && !has("candidates") ? record : null;
-    return has("candidates") && !has("databases") && !has("existingEntries") ? record : null;
+    if (record.op === Op.Create) return CREATE_ONLY_KEYS.every(has) && !has("candidates") ? record : null;
+    return has("candidates") && !CREATE_ONLY_KEYS.some(has) ? record : null;
 }
 
 const ENV_OUT: Spec = { v: lit(1), tok: tokenCheck, k: lit(MainKind.Decision) };
 
 // ---- tables: one per direction ------------------------------------------------------------------
 
+// Signals (F6): one spec per kind of SignalPasskeys. The members follow the server contract exactly; a member
+// that does not apply to the kind is refused by the strict key check.
+const SIGNAL_KINDS: Record<string, Spec> = {
+    unknownCredential: { rpId: rpIdCheck, credentialId: credentialIdCheck },
+    allAcceptedCredentials: { rpId: rpIdCheck, userId: userIdCheck, acceptedCredentialIds: acceptedIdsCheck },
+    currentUserDetails: { rpId: rpIdCheck, userId: userIdCheck, name: signalTextCheck(1), displayName: opt(signalTextCheck(0)) }
+};
+
+// The table entries for one envelope (the MAIN side's k, or the bridge's kind).
+function signalEntries(envelope: Spec): Table {
+    const entries: Table = {};
+    for (const s of Object.keys(SIGNAL_KINDS)) entries[`signal:${s}`] = { spec: { ...envelope, s: lit(s), ...SIGNAL_KINDS[s] } };
+    return entries;
+}
+
 const MAIN_TO_ISOLATED: Table = {
+    ...signalEntries({ ...MAIN_ENVELOPE, k: lit(MainKind.Signal) }),
     ping: { spec: { ...MAIN_ENVELOPE, k: lit(MainKind.Ping), n: callIdCheck } },
     begin: {
         spec: { ...MAIN_ENVELOPE, k: lit(MainKind.Begin), callId: callIdCheck, op: oneOf([Op.Create, Op.Get]), opts: OPTIONS_CHECK },
@@ -274,6 +318,7 @@ const ISOLATED_TO_BACKGROUND: Table = {
         },
         post: withOptionsPost
     },
+    ...signalEntries({ kind: lit(BridgeKind.Signal) }),
     abort: { spec: { kind: lit(BridgeKind.Abort), callId: callIdCheck } },
     claimed: { spec: { kind: lit(BridgeKind.Claimed), callId: callIdCheck } },
     refused: { spec: { kind: lit(BridgeKind.Refused), callId: callIdCheck } },
@@ -284,6 +329,7 @@ const BACKGROUND_TO_ISOLATED: Table = {
     ready: { spec: { kind: lit(BridgeKind.Ready) } },
     claim: { spec: { kind: lit(BridgeKind.Claim), callId: callIdCheck } },
     queryFocus: { spec: { kind: lit(BridgeKind.QueryFocus), callId: callIdCheck } },
+    "decision:pending": { spec: { kind: lit(BridgeKind.Decision), callId: callIdCheck, d: lit(Decided.Pending) } },
     "decision:fallthrough": { spec: { kind: lit(BridgeKind.Decision), callId: callIdCheck, d: lit(Decided.Fallthrough) } },
     "decision:reject": { spec: { kind: lit(BridgeKind.Decision), callId: callIdCheck, d: lit(Decided.Reject), code: rejectCheck } },
     "result:created": { spec: { kind: lit(BridgeKind.Result), callId: callIdCheck, d: lit(Decided.Created), ...CREATED_FIELDS }, post: sameIdPost },
@@ -299,7 +345,7 @@ const DIALOG_TO_BACKGROUND: Table = {
     decide: {
         spec: {
             kind: lit(DialogKind.Decide),
-            action: oneOf([DialogAction.Approve, DialogAction.Cancel, DialogAction.UseBrowser]),
+            action: oneOf([DialogAction.Approve, DialogAction.Cancel, DialogAction.UseBrowser, DialogAction.ShowPasswords]),
             trusted: boolCheck,
             focused: boolCheck,
             selection: opt(recordCheck(SELECTION_SPEC))
@@ -312,7 +358,7 @@ const BACKGROUND_TO_DIALOG: Table = {
     state: {
         spec: {
             kind: lit(DialogKind.State),
-            phase: oneOf([DialogPhase.Signing, DialogPhase.Done, DialogPhase.Error]),
+            phase: oneOf([DialogPhase.Signing, DialogPhase.Done, DialogPhase.Error, DialogPhase.Closed]),
             errorCode: opt(errorCodeCheck)
         }
     }
@@ -328,10 +374,11 @@ function keysOf(table: Table): string[] {
     return Array.from(keys);
 }
 
-// The tag of a message: its kind field, with the decision/result variant appended.
+// The tag of a message: its kind field, with the variant appended (d for decision and result, s for signal).
 function tagOf(head: Record<string, unknown>, field: string): string | null {
     const base = head[field];
     if (typeof base !== "string") return null;
+    if (base === "signal") return typeof head.s === "string" ? `${base}:${head.s}` : null;
     if (base !== "decision" && base !== "result") return base;
     return typeof head.d === "string" ? `${base}:${head.d}` : null;
 }
@@ -381,7 +428,15 @@ export interface MainAbort extends Envelope {
     callId: number;
 }
 
-export type MainToIsolated = MainPing | MainBegin | MainAbort;
+// A passkey signal (F6), as the MAIN script posts it to the bridge. The bridge relays it to the background.
+export type SignalMessage =
+    | { s: "unknownCredential"; rpId: string; credentialId: string }
+    | { s: "allAcceptedCredentials"; rpId: string; userId: string; acceptedCredentialIds: string[] }
+    | { s: "currentUserDetails"; rpId: string; userId: string; name: string; displayName?: string };
+
+export type MainSignal = Envelope & { k: MainKind.Signal } & SignalMessage;
+
+export type MainToIsolated = MainPing | MainBegin | MainAbort | MainSignal;
 
 export interface CreatedFields {
     id: string;
@@ -422,6 +477,7 @@ export interface BridgeHints {
 }
 
 export type IsolatedToBackground =
+    | ({ kind: BridgeKind.Signal } & SignalMessage)
     | { kind: BridgeKind.Begin; callId: number; op: Op; opts: PlainCreateOptions | PlainGetOptions; hints: PlainHints }
     | { kind: BridgeKind.Abort | BridgeKind.Claimed | BridgeKind.Refused; callId: number }
     | { kind: BridgeKind.FocusState; callId: number; focused: boolean; visible: boolean };
@@ -429,6 +485,8 @@ export type IsolatedToBackground =
 export type BackgroundToIsolated =
     | { kind: BridgeKind.Ready }
     | { kind: BridgeKind.Claim | BridgeKind.QueryFocus; callId: number }
+    // pending: Kee is listening for a conditional call (F3). Only sent for conditional calls.
+    | { kind: BridgeKind.Decision; callId: number; d: Decided.Pending }
     | { kind: BridgeKind.Decision; callId: number; d: Decided.Fallthrough | Decided.Reject; code?: RejectCode }
     | ({ kind: BridgeKind.Result; callId: number; d: Decided.Created } & CreatedFields)
     | ({ kind: BridgeKind.Result; callId: number; d: Decided.Asserted } & AssertedFields);
@@ -444,7 +502,7 @@ export type DialogToBackground =
           selection?: {
               candidateIndex?: number;
               dbIndex?: number;
-              groupUuid?: string;
+              groupIndex?: number;
               mode?: SelectionMode;
               existingIndex?: number;
           };
@@ -463,9 +521,13 @@ export type BackgroundToDialog =
           timeoutMs: number;
           uv: Uv;
           excluded: boolean;
+          conditional?: boolean;
+          passwordsAvailable?: boolean;
           candidates?: Record<string, unknown>[];
           databases?: Record<string, unknown>[];
+          groups?: Record<string, unknown>[];
           existingEntries?: Record<string, unknown>[];
+          defaultExistingIndex?: number;
       }
     | { kind: DialogKind.State; phase: DialogPhase; errorCode?: string };
 

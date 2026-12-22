@@ -4,6 +4,8 @@ import { KeeLog } from "../common/Logger";
 import { type AddonMessage } from "../common/AddonMessage";
 import { MatchedField } from "./MatchedField";
 import { Entry } from "../common/model/Entry";
+import { configManager } from "../common/ConfigManager";
+import { $STR } from "../common/DollarPolyfills";
 
 export class KeeFieldIcon {
     constructor(
@@ -14,6 +16,11 @@ export class KeeFieldIcon {
     private fieldsWithIcons: MatchedField[] = [];
     private passwordFields: MatchedField[];
     private otherFields: MatchedField[];
+    // Sign-in offer (conditional autofill): the fields that carry the offer's icon, the title each had before, and
+    // whether the offer is on. The offer is separate from the password icons above.
+    private offerFields = new Set<HTMLElement>();
+    private offerTitles = new Map<HTMLElement, string | null>();
+    private offerOn = false;
 
     public removeKeeIconFromAllFields() {
         for (const field of this.fieldsWithIcons) {
@@ -30,6 +37,78 @@ export class KeeFieldIcon {
         this.fieldsWithIcons = [];
         this.passwordFields = null;
         this.otherFields = null;
+        // The offer's icons may have shared a field with a password icon that is now gone: decorate them again.
+        for (const el of Array.from(this.offerFields)) this.undecorateOffer(el);
+        this.offerFields.clear();
+        this.applySignInOffer();
+    }
+
+    // The background says whether a credential is available for this page (conditional autofill). Only the top frame
+    // is told. Fields whose autocomplete has the webauthn token get the Kee icon, whether or not they hold a password
+    // match. Turning the offer off removes only the icons the offer added.
+    public setSignInOffer(available: boolean): void {
+        this.offerOn = available === true;
+        this.applySignInOffer();
+    }
+
+    private applySignInOffer(): void {
+        const wanted = this.offerOn && configManager.current.showFieldIcons !== false ? this.webauthnFields() : [];
+        for (const el of Array.from(this.offerFields)) {
+            if (wanted.includes(el)) continue;
+            this.offerFields.delete(el);
+            if (!this.hasPasswordIcon(el)) this.undecorateOffer(el);
+        }
+        for (const el of wanted) {
+            if (this.offerFields.has(el) || this.hasPasswordIcon(el)) continue;
+            this.offerFields.add(el);
+            this.decorateOffer(el);
+        }
+    }
+
+    private hasPasswordIcon(el: HTMLElement): boolean {
+        return this.fieldsWithIcons.some(f => f.DOMelement === el);
+    }
+
+    private webauthnFields(): HTMLElement[] {
+        return Array.from(document.querySelectorAll("input")).filter(
+            el =>
+                (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).includes("webauthn") &&
+                el.type !== "hidden" &&
+                !el.disabled &&
+                el.isConnected &&
+                el.offsetWidth >= 50
+        );
+    }
+
+    private decorateOffer(el: HTMLElement): void {
+        el.addEventListener("click", this);
+        el.addEventListener("mousemove", this);
+        this.setIconStyle(el, this.KEEFOX_ICON_16);
+        this.offerTitles.set(el, el.getAttribute("title"));
+        el.setAttribute("title", $STR("field_icon_offer_tooltip"));
+    }
+
+    private undecorateOffer(el: HTMLElement): void {
+        el.removeEventListener("click", this);
+        el.removeEventListener("mousemove", this);
+        el.style.setProperty("background-image", "");
+        el.style.setProperty("background-repeat", "");
+        el.style.setProperty("background-attachment", "");
+        el.style.setProperty("background-size", "");
+        el.style.setProperty("background-position", "");
+        const title = this.offerTitles.get(el);
+        this.offerTitles.delete(el);
+        if (title === null || title === undefined) el.removeAttribute("title");
+        else el.setAttribute("title", title);
+    }
+
+    private setIconStyle(element: HTMLElement, image: string): void {
+        element.style.setProperty("background-image", "url('" + image + "')", "important");
+        element.style.setProperty("background-repeat", "no-repeat", "important");
+        element.style.setProperty("background-attachment", "scroll", "important");
+        element.style.setProperty("background-size", "16px 16px", "important");
+        element.style.setProperty("background-position", "calc(100% - 4px) 50%", "important");
+        element.style.setProperty("cursor", "auto");
     }
 
     public addKeeIconToFields(
@@ -73,12 +152,7 @@ export class KeeFieldIcon {
         element.addEventListener("click", this);
         element.addEventListener("mousemove", this);
 
-        element.style.setProperty("background-image", "url('" + image + "')", "important");
-        element.style.setProperty("background-repeat", "no-repeat", "important");
-        element.style.setProperty("background-attachment", "scroll", "important");
-        element.style.setProperty("background-size", "16px 16px", "important");
-        element.style.setProperty("background-position", "calc(100% - 4px) 50%", "important");
-        element.style.setProperty("cursor", "auto");
+        this.setIconStyle(element, image);
 
         const transitionConfig = window
             .getComputedStyle(field.DOMelement)
@@ -139,6 +213,7 @@ export class KeeFieldIcon {
             // does this, including the top frame.
             KeeLog.debug("Kee field icon clicked: asking the background to open the popup");
             try {
+                const autocomplete = (e.target?.getAttribute?.("autocomplete") ?? "").toLowerCase();
                 this.myPort.postMessage({
                     action: Action.ShowMatchesInPopup,
                     anchor: {
@@ -150,7 +225,8 @@ export class KeeFieldIcon {
                             width: window.screen.availWidth,
                             height: window.screen.availHeight
                         }
-                    }
+                    },
+                    webauthnField: autocomplete.split(/\s+/).includes("webauthn")
                 } as AddonMessage);
             } catch (postError) {
                 KeeLog.warn("Could not ask the background to open the popup: " + (postError?.message ?? postError));

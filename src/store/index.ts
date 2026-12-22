@@ -3,6 +3,7 @@ import { defineStore, _GettersTree } from "pinia";
 import { KeeState, createDefaultState } from "./KeeState";
 import { SaveState } from "../common/SaveState";
 import { SessionType } from "../common/SessionType";
+import { FeatureFlags } from "~/common/FeatureFlags";
 import { DEFAULT_PASSWORD_FIELD_NAME, DEFAULT_USERNAME_FIELD_NAME, Field } from "../common/model/Field";
 import { Mutation } from "./Mutation";
 import * as types from "./mutation-types";
@@ -85,7 +86,7 @@ const useStore = defineStore("kee", {
                 const supportsWebsocketFocus = state.KeePassDatabases.some(
                     db =>
                         db.sessionType === SessionType.Websocket &&
-                        db.sessionFeatures.indexOf("KPRPC_OPEN_AND_FOCUS_DATABASE") >= 0
+                        FeatureFlags.serverSupportsOpenAndFocusDatabase(db.sessionFeatures)
                 );
                 if (!hasWebsocketDBs || supportsWebsocketFocus) {
                     return true;

@@ -4,6 +4,7 @@ import puppeteer, { Browser, Page, Target } from "puppeteer-core";
 import { findChrome } from "./chrome";
 import { CERT_DIR, PROFILES_DIR, STAGED_EXTENSION_DIR } from "./paths";
 import { waitFor } from "./waitFor";
+import { clickButton, hasButton } from "./popupDriver";
 import {
     FEATURE_DTO_V2_R2,
     KeeVaultMock,
@@ -271,6 +272,15 @@ export class E2ESession {
                 },
                 { description: `${expected} database(s) in the extension state, connected` }
             );
+            // A test that failed while an entry was being edited leaves that edit in the background
+            // (the save state). The popup then opens on the save view, which hides the search box, and
+            // every later test fails. Discard it, as a user would, so each test starts clean.
+            if (await hasButton(popup, "Cancel")) {
+                await clickButton(popup, "Cancel");
+                await waitFor(async () => !(await hasButton(popup, "Cancel")), {
+                    description: "the leftover save view to be discarded"
+                });
+            }
         } finally {
             await popup.close();
         }
@@ -366,6 +376,13 @@ export class E2ESession {
             },
             { description: "the popup to receive the submitted data" }
         );
+    }
+
+    // The first page target whose URL starts with `prefix`, for a window the extension opens itself (the
+    // passkey consent window). Waits until the browser reports it. Drive it through a session on the target
+    // (createCDPSession): a Page object can go stale when the window's first load replaces its frame.
+    async waitForTargetUrl(prefix: string, timeout = 15000): Promise<Target> {
+        return this.browser.waitForTarget(t => t.type() === "page" && t.url().startsWith(prefix), { timeout });
     }
 
     // The extension's service worker, or null when it is not running.
@@ -719,6 +736,17 @@ export class E2ESession {
         const pages: Page[] = [];
         for (const target of this.browser?.targets() ?? []) {
             if (!isNetworkAuthUrl(target.url())) continue;
+            const page = await target.page().catch(() => null);
+            if (page && !page.isClosed()) pages.push(page);
+        }
+        return pages;
+    }
+
+    // The pages (tabs and windows) whose URL starts with `prefix`, open now.
+    async pagesWithUrlPrefix(prefix: string): Promise<Page[]> {
+        const pages: Page[] = [];
+        for (const target of this.browser?.targets() ?? []) {
+            if (target.type() !== "page" || !target.url().startsWith(prefix)) continue;
             const page = await target.page().catch(() => null);
             if (page && !page.isClosed()) pages.push(page);
         }

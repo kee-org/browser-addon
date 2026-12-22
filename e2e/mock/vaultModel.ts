@@ -97,8 +97,39 @@ export interface MockEntry {
     matchAccuracy?: number;
     // The HTTP realm of an HTTP auth login (v2 `realm`, v1 `hTTPRealm`). Empty when undefined.
     httpRealm?: string;
+    // A stored passkey (the KPEX_PASSKEY* strings of KeePassRPC). Never part of any wire DTO.
+    passkey?: StoredPasskey;
+    // The group the entry is in (a MockGroup uniqueID). Undefined: the root group.
+    groupUuid?: string;
+    // KeePass tags. A passkey create adds "Passkey" (passkeys-protocol.md, Storage format).
+    tags?: string[];
+    // KeePass history: a backup of the entry as it was before a passkey create changed it.
+    history?: Omit<MockEntry, "history">[];
     fields: MockField[];
     dbFileName: string;
+}
+
+// A group of a mock database. Groups nest through parentUuid; undefined means a group directly under
+// the root. The recycle bin is a group too: its entries and sub-groups cannot take a new passkey.
+export interface MockGroup {
+    uniqueID: string;
+    title: string;
+    parentUuid?: string;
+    recycleBin?: boolean;
+}
+
+// What KeePassRPC keeps for a passkey (passkeyModel.ts reads and writes it). The key is kept as PEM,
+// as it is in KeePass; it never leaves the mock except as signatures.
+export interface StoredPasskey {
+    credentialId: Buffer;
+    privateKeyPem: string;
+    rpId: string;
+    userHandle: Buffer;
+    userName: string;
+    createdAt: string;
+    // Set by a SignalPasskeys unknownCredential (or an allAcceptedCredentials that leaves it out): the passkey is
+    // hidden from FindPasskeys and refused by GetPasskeyAssertion, but it still counts as excluded on create.
+    unknownToSite?: boolean;
 }
 
 export interface MockCustomIcon {
@@ -117,6 +148,8 @@ export interface MockDatabase {
     standardIcons?: Record<string, string>;
     // False makes AllIcons answer null, as for a database that is no longer open.
     iconCollectionOpen?: boolean;
+    // The groups under the root. Entries with no groupUuid are in the root group.
+    groups?: MockGroup[];
     entries: MockEntry[];
 }
 
@@ -126,6 +159,79 @@ const ROOT_UUID_PREFIX = "root-";
 
 function rootGroupId(db: MockDatabase): string {
     return ROOT_UUID_PREFIX + db.fileName;
+}
+
+// The group with this uuid, or undefined for the root (and for an unknown uuid).
+export function findGroup(db: MockDatabase, uuid: string | undefined): MockGroup | undefined {
+    if (uuid === undefined) return undefined;
+    return (db.groups ?? []).find(g => g.uniqueID === uuid);
+}
+
+// True when the group is the recycle bin or inside it. The root and unknown groups are not.
+export function isInRecycleBin(db: MockDatabase, uuid: string | undefined): boolean {
+    const seen = new Set<string>();
+    let current = findGroup(db, uuid);
+    while (current && !seen.has(current.uniqueID)) {
+        if (current.recycleBin) return true;
+        seen.add(current.uniqueID);
+        current = findGroup(db, current.parentUuid);
+    }
+    return false;
+}
+
+// The group a new entry goes into for a requested parent. An unknown group, the root (null or undefined)
+// and a group in the recycle bin all mean the root, which is undefined here.
+export function usableParentGroup(db: MockDatabase, uuid: unknown): string | undefined {
+    if (typeof uuid !== "string") return undefined;
+    const group = findGroup(db, uuid);
+    if (!group || isInRecycleBin(db, uuid)) return undefined;
+    return group.uniqueID;
+}
+
+// The group tree the DTO builders send: the root, then the groups under it. The recycle bin is not sent,
+// so Kee does not offer it.
+interface GroupNode {
+    title: string;
+    uniqueID: string;
+    path: string;
+    entries: MockEntry[];
+    children: GroupNode[];
+}
+
+function entriesIn(db: MockDatabase, groupUuid: string | undefined): MockEntry[] {
+    return db.entries.filter(e => e.groupUuid === groupUuid);
+}
+
+function nodesUnder(db: MockDatabase, parent: string | undefined, parentPath: string): GroupNode[] {
+    return (db.groups ?? [])
+        .filter(g => !g.recycleBin && g.parentUuid === parent)
+        .map(g => {
+            const path = `${parentPath} / ${g.title}`;
+            return { title: g.title, uniqueID: g.uniqueID, path, entries: entriesIn(db, g.uniqueID), children: nodesUnder(db, g.uniqueID, path) };
+        });
+}
+
+function rootNode(db: MockDatabase): GroupNode {
+    return {
+        title: db.name,
+        uniqueID: rootGroupId(db),
+        path: db.name,
+        entries: entriesIn(db, undefined),
+        children: nodesUnder(db, undefined, db.name)
+    };
+}
+
+// The group an entry is in, as a parent reference (the root when it is in no group).
+function parentOf(db: MockDatabase, entry: MockEntry): { title: string; uniqueID: string; path: string } {
+    const group = findGroup(db, entry.groupUuid);
+    if (!group) return { title: db.name, uniqueID: rootGroupId(db), path: db.name };
+    const titles = [group.title];
+    let parent = findGroup(db, group.parentUuid);
+    while (parent) {
+        titles.unshift(parent.title);
+        parent = findGroup(db, parent.parentUuid);
+    }
+    return { title: group.title, uniqueID: group.uniqueID, path: [db.name, ...titles].join(" / ") };
 }
 
 // ---------- building entries (fixtures and tests) ----------
@@ -273,19 +379,23 @@ export function v1EntrySummary(entry: MockEntry, db: MockDatabase) {
     };
 }
 
+function v1Group(node: GroupNode, db: MockDatabase) {
+    return {
+        title: node.title,
+        uniqueID: node.uniqueID,
+        iconImageData: "",
+        path: node.path,
+        childLightEntries: node.entries.map(e => v1EntrySummary(e, db)),
+        childGroups: node.children.map(c => v1Group(c, db))
+    };
+}
+
 export function v1Database(db: MockDatabase) {
     return {
         name: db.name,
         fileName: db.fileName,
         iconImageData: db.icon ?? "",
-        root: {
-            title: db.name,
-            uniqueID: rootGroupId(db),
-            iconImageData: "",
-            path: db.name,
-            childLightEntries: db.entries.map(e => v1EntrySummary(e, db)),
-            childGroups: []
-        },
+        root: v1Group(rootNode(db), db),
         active: db.active
     };
 }
@@ -295,7 +405,7 @@ export function v1Entry(entry: MockEntry, db: MockDatabase) {
     const flags = v1FlagsFor(entry.behaviour);
     return {
         db: v1Database(db),
-        parent: { title: db.name, uniqueID: rootGroupId(db), iconImageData: "", path: db.name },
+        parent: { ...parentOf(db, entry), iconImageData: "" },
         iconImageData: iconBase64ForV1(entry, db),
         ...flags,
         priority: 0,
@@ -359,6 +469,18 @@ export function v1BehaviourFor(flags: {
 
 // ---------- v2 (DTO v2, KeePassRPC with KPRPC_FEATURE_DTO_V2_R2) ----------
 
+// The passkey summary of a v2 entry (F5): the site, the user name and the credential id, never the key. Only an
+// entry with a stored passkey has one.
+function passkeySummaryOf(entry: MockEntry): Record<string, unknown> | undefined {
+    if (!entry.passkey) return undefined;
+    return {
+        rpId: entry.passkey.rpId,
+        userName: entry.passkey.userName,
+        credentialId: entry.passkey.credentialId.toString("base64url"),
+        siteUnknown: false
+    };
+}
+
 export function v2Light(entry: MockEntry) {
     const light: Record<string, unknown> = {
         urls: entry.urls,
@@ -369,10 +491,22 @@ export function v2Light(entry: MockEntry) {
         icon: iconToWire(entry),
         authenticationMethods: entry.authenticationMethods ?? ["password"]
     };
+    if (passkeySummaryOf(entry)) light.passkey = passkeySummaryOf(entry);
     if (entry.expiryTime) light.expiryTime = entry.expiryTime;
     if (entry.passwordLeaked !== undefined) light.passwordLeaked = entry.passwordLeaked;
     if (entry.passwordLeakCount !== undefined) light.passwordLeakCount = entry.passwordLeakCount;
     return light;
+}
+
+function v2Group(node: GroupNode): Record<string, unknown> {
+    return {
+        title: node.title,
+        uniqueID: node.uniqueID,
+        icon: { index: "49" },
+        path: node.path,
+        childLightEntries: node.entries.map(v2Light),
+        childGroups: node.children.map(v2Group)
+    };
 }
 
 export function v2Database(db: MockDatabase) {
@@ -381,14 +515,7 @@ export function v2Database(db: MockDatabase) {
         fileName: db.fileName,
         icon: null,
         active: db.active,
-        root: {
-            title: db.name,
-            uniqueID: rootGroupId(db),
-            icon: { index: "49" },
-            path: db.name,
-            childLightEntries: db.entries.map(v2Light),
-            childGroups: []
-        }
+        root: v2Group(rootNode(db))
     };
 }
 
@@ -409,12 +536,13 @@ export function v2Entry(entry: MockEntry, db: MockDatabase) {
         fields: entry.fields.map(fieldToWire).filter(f => f !== null),
         behaviour: entry.behaviour,
         uniqueID: entry.uniqueID,
-        parent: { title: db.name, uniqueID: rootGroupId(db), icon: { index: "49" }, path: db.name },
+        parent: { ...parentOf(db, entry), icon: { index: "49" } },
         icon: iconToWire(entry),
         db: v2Database(db),
         matchAccuracy: entry.matchAccuracy ?? 50,
         authenticationMethods: entry.authenticationMethods ?? ["password"]
     };
+    if (passkeySummaryOf(entry)) dto.passkey = passkeySummaryOf(entry);
     if (entry.expiryTime) dto.expiryTime = entry.expiryTime;
     if (entry.passwordLeaked !== undefined) dto.passwordLeaked = entry.passwordLeaked;
     if (entry.passwordLeakCount !== undefined) dto.passwordLeakCount = entry.passwordLeakCount;
