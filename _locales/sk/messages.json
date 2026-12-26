@@ -20,7 +20,7 @@
         "description": "Heading of the popup that asks the user to authorise the connection to KeePass by typing in a password."
     },
     "conn_setup_enter_password": {
-        "message": "Please enter the password displayed by the \"Authorise a new connection\" window. You do not need to remember this password. If you get it wrong you will be able to try again shortly.",
+        "message": "Zadajte heslo zobrazené v okne \"Overte nové pripojenie\". Toto heslo si nemusíte pamätať. Ak ho zadáte nesprávne, o chvíľu to budete môcť znova skúsiť.",
         "description": ""
     },
     "conn_setup_expired": {
@@ -32,19 +32,19 @@
         "description": "The most likely cause for this error is that the user typed in the wrong password. Otherwise it's likely to be a bug in the KPRPC protocol, which we would have expected to see some evidence of over the past 5 years."
     },
     "conn_setup_password_incorrect": {
-        "message": "Kee was not allowed to connect because the connection password you entered was incorrect.",
+        "message": "Kee sa nemohlo pripojiť, lebo ste zadali nesprávne heslo.",
         "description": "KeePassRPC rejected the one-time connection password that the user typed into Kee during the initial authorisation of the connection."
     },
     "conn_setup_pairing_expired": {
-        "message": "Kee was not allowed to connect because the connection password was not entered in time.",
+        "message": "Kee sa nemohlo pripojiť, lebo ste zadali včas správne heslo.",
         "description": "KeePassRPC displayed a one-time connection password but the user did not enter it into Kee before KeePassRPC stopped waiting for it."
     },
     "conn_setup_throttled": {
-        "message": "Connections from Kee are temporarily refused because there have been too many unsuccessful attempts. Kee will try again in $1 seconds.",
+        "message": "Pripojenia z Kee sú dočasne odmietnuté, pretože došlo k príliš veľa neúspešným pokusom. Kee to skúsi znova o$1sekúnd.",
         "description": "KeePassRPC limits how often a new connection can be authorised, to protect against attempts to guess the connection password. $1 is the number of seconds until Kee tries again."
     },
     "conn_setup_stored_key_unknown": {
-        "message": "The secure connection that Kee previously set up is no longer recognised. This can happen if you use a different Kee Vault or KeePass installation or configuration file, or your operating system account has changed.",
+        "message": "Bezpečné pripojenie, ktoré Kee predtým nastavil, už nie je rozpoznané. K tomu môže dôjsť, ak používate iný inštalačný alebo konfiguračný súbor programu Kee Vault alebo KeePass, alebo ak sa zmenil váš účet v operačnom systéme.",
         "description": "Kee has a stored secret key from an earlier authorisation but KeePassRPC has no record of it, so the user must authorise the connection again."
     },
     "conn_setup_stored_key_rejected": {
@@ -248,7 +248,7 @@
         "description": "Label of a checkbox in the Appearance settings. When ticked, Kee shows its popup in a small separate window next to the login field instead of under the toolbar button."
     },
     "pref_alwaysOpenFloatingPopup_explanation": {
-        "message": "Kee's popup opens in a small window next to the login field instead of under Kee's toolbar button. Kee always does this in windows that have no toolbar, such as sign-in popups. Clicking Kee's toolbar button still opens the usual popup.",
+        "message": "Vyskakovacie okno programu Kee sa otvorí v malom okne vedľa poľa na prihlásenie, a nie pod tlačidlom programu Kee na paneli nástrojov. Program Kee to tak robí vždy v oknách, ktoré nemajú panel nástrojov, napríklad vo vyskakovacích oknách na prihlásenie. Kliknutím na tlačidlo programu Kee na paneli nástrojov sa aj naďalej otvorí bežné vyskakovacie okno.",
         "description": "Explanation shown under the Always open floating popup checkbox in the Appearance settings."
     },
     "pref_searchAllOpenDBs_label": {
@@ -784,7 +784,7 @@
         "description": "Action for user to abandon the changes to the entry that were in progress when the popup recently closed."
     },
     "password_profile_hint": {
-        "message": "Select which set of rules the new password will follow. Rules include password length and the type of characters that may be used. Create new profiles in your password manager.",
+        "message": "Vyberte, podľa akých pravidiel sa bude nové heslo riadiť. Medzi pravidlá patrí dĺžka hesla a typ znakov, ktoré je možné použiť. Vytvorte si nové profily vo svojom správcovi hesiel.",
         "description": "Explains what a password profile is and how to create new ones."
     },
     "password_profile": {
@@ -860,7 +860,7 @@
         "description": "Description of checkbox that when enabled will change a setting such that the user is not prompted where to save future entries they create."
     },
     "list_version_upgrade_4_2": {
-        "message": "Kee now needs KeePassRPC 2.1 or newer and won't connect to older versions. Kee Vault users don't need to do anything.;Matched entries now show in Kee's main popup. We're one of the first password managers to enable this new security improvement, so you will no longer see matches inside the web page. The password generator has moved to the popup too.;We find more login fields, including on sites in more languages and for two-step sign-ins where you enter your username first.;Your saved entries also appear in the popup on pages without a login form, such as 2FA or change-password pages.;We won't auto-fill hidden login forms, nor send a password saved for a secure (https) site to an insecure (http) version of it. A few sites may stop filling automatically when the page loads.;The password generator follows each site's password rules when known, and the new Insert feature puts the password straight into whichever field you right-clicked upon.;Fixes and improvements to password saving.;Support for entry expiration: Entries now show \"Expired\" or \"Expires in N days\", and you can choose to hide expired entries.; Entry icons are of higher quality and we now bundle a representation of standard icons with the addon to improve performance.;If you use the \"HIBP Offline Check plugin\" in KeePass, entries with a breached password show a red shield.",
+        "message": "Aplikácia Kee teraz vyžaduje KeePassRPC 2.1 alebo novšiu verziu a so staršími verziami sa nepripojí. Používatelia Kee Vault nemusia nič urobiť.;Zhodné záznamy sa teraz zobrazujú v hlavnom vyskakovacom okne aplikácie Kee. Sme jedným z prvých správcov hesiel, ktorí zaviedli toto nové bezpečnostné vylepšenie, takže už neuvidíte zhodné záznamy priamo na webovej stránke. Generátor hesiel sa tiež presunul do vyskakovacieho okna.; Nájdeme viac prihlasovacích polí, vrátane stránok v ďalších jazykoch a pri dvojstupňovom prihlasovaní, kde najskôr zadávate svoje používateľské meno.;Vaše uložené záznamy sa zobrazujú aj v okienku na stránkach bez prihlasovacieho formulára, napríklad na stránkach s dvojfaktorovou autentifikáciou (2FA) alebo na stránkach na zmenu hesla.; Nebudeme automaticky vypĺňať skryté prihlasovacie formuláre, ani odosielať heslo uložené pre zabezpečenú (https) stránku na jej nezabezpečenú (http) verziu. Na niektorých stránkach sa automatické vypĺňanie môže po načítaní stránky zastaviť.;Generátor hesiel dodržiava pravidlá pre heslá jednotlivých stránok, ak sú známe, a nová funkcia Vložiť vloží heslo priamo do poľa, na ktoré ste klikli pravým tlačidlom myši.;Opravy a vylepšenia v ukladaní hesiel.; Podpora vypršania platnosti záznamov: Záznamy teraz zobrazujú „Vypršalo“ alebo „Vyprší za N dní“ a môžete si zvoliť skrytie záznamov s vypršanou platnosťou.; Ikony záznamov majú vyššiu kvalitu a teraz k doplnku pridávame súbor štandardných ikon, aby sme zlepšili výkon.; Ak v programe KeePass používate doplnok „HIBP Offline Check“, záznamy s kompromitovaným heslom sa označia červeným štítom.",
         "description": "Changes for the version number in the string key name. Multiple items MUST be separated by a semicolon (;). Do not use a semi-colon except as a list-item (new line) separator."
     },
     "release_details_for_keepass_available_on_forum": {
@@ -976,15 +976,15 @@
         "description": "Password rules chip: the longest run of the same character. $1 is a number."
     },
     "generator_action_insert": {
-        "message": "Insert",
+        "message": "Vložiť",
         "description": "Action button in the password generator that puts the generated password into the field the generator was opened for."
     },
     "generator_action_insert_and_copy": {
-        "message": "Insert and copy",
+        "message": "Vložiť a kopírovať",
         "description": "Action button in the password generator that puts the generated password into the field the generator was opened for and also copies it to the clipboard."
     },
     "generator_open_popup_title": {
-        "message": "Generate new password",
+        "message": "Vytvoriť nové heslo",
         "description": "Title of a notification shown when Kee could not open its popup automatically to show the password generator."
     },
     "generator_open_popup_message": {
@@ -996,11 +996,11 @@
         "description": "Title of a notification shown when Kee could not open its popup automatically to show the matching entries for a page field."
     },
     "matches_open_popup_message": {
-        "message": "Click the Kee button in your browser's toolbar to choose an entry for this page.",
+        "message": "Kliknite na tlačidlo „Kee“ na paneli nástrojov vášho prehliadača a vyberte položku pre túto stránku.",
         "description": "Shown when Kee could not open its popup automatically to show the matching entries for a page field. The user can open it themselves."
     },
     "generator_open_popup_message_no_toolbar": {
-        "message": "This window has no toolbar. Right-click the password field and choose Kee's password generator from the menu.",
+        "message": "Toto okno nemá lištu s nástrojmi. Kliknite pravým tlačidlom myši na pole pre heslo a z ponuky vyberte možnosť „Generátor hesiel Kee“.",
         "description": "Shown when Kee could not open its popup automatically to show the password generator and the window the user is in (such as a sign-in popup window) has no browser toolbar with a Kee button."
     },
     "matches_open_popup_message_no_toolbar": {
@@ -1028,31 +1028,31 @@
         "description": "Sentence shown in an expanded entry under its title when its password was found in a data breach. $1 is the warning sentence (password_leaked_warning or one of its count variants)."
     },
     "expiry_chip_expired": {
-        "message": "Expired",
+        "message": "Vypršalo",
         "description": "Chip on an entry whose expiry date has passed."
     },
     "expiry_chip_today": {
-        "message": "Expires today",
+        "message": "Vyprší dnes",
         "description": "Chip on an entry that expires later today (UTC date)."
     },
     "expiry_chip_tomorrow": {
-        "message": "Expires tomorrow",
+        "message": "Vyprší zajtra",
         "description": "Chip on an entry that expires on the next day (UTC date)."
     },
     "expiry_chip_days": {
-        "message": "Expires in $1 days",
+        "message": "Vyprší za $1 dní",
         "description": "Chip on an entry that expires soon, two or more days away. $1 is the number of days, always 2 or more."
     },
     "expiry_tooltip": {
-        "message": "Expires on $1",
+        "message": "Vyprší dňa $1",
         "description": "Tooltip on the expiry chip of an entry. $1 is the full local date of the expiry, for example Thursday, 31 December 2026."
     },
     "expiry_exact_expired": {
-        "message": "Expired: $1",
+        "message": "Vypršalo: $1",
         "description": "Line in an expanded entry with its exact expiry, when that date and time has already passed. $1 is the local date and time of the expiry."
     },
     "expiry_exact": {
-        "message": "Expires: $1",
+        "message": "Vyprší: $1",
         "description": "Line in an expanded entry with its exact expiry. $1 is the local date and time of the expiry."
     },
     "expiry_notice_title": {
@@ -1060,11 +1060,11 @@
         "description": "Heading of the notice in the popup that lists saved logins for this page which have expired or will expire soon."
     },
     "expiry_notice_change_password": {
-        "message": "Change password",
+        "message": "Zmeniť heslo",
         "description": "Button in the expiry notice that opens the change-password page for an entry. Same meaning as the entry's own button."
     },
     "expiry_notice_later": {
-        "message": "Later",
+        "message": "Neskôr",
         "description": "Button in the expiry notice that hides the notice for one entry until the next local midnight."
     },
     "expiry_notice_ok": {
@@ -1076,7 +1076,7 @@
         "description": "Last line of the expiry notice when more entries need attention than are listed. $1 is the number of entries not listed."
     },
     "expiry_label": {
-        "message": "Expires",
+        "message": "Vyprší",
         "description": "Label of the select in the save view that chooses an entry's expiry."
     },
     "expiry_keep": {
@@ -1084,35 +1084,35 @@
         "description": "Option in the expiry select of an existing entry: the expiry stored in KeePass is not changed."
     },
     "expiry_never": {
-        "message": "Never",
+        "message": "Nikdy",
         "description": "Option in the expiry select: the entry never expires."
     },
     "expiry_preset_1w": {
-        "message": "1 week",
+        "message": "1 týždeň",
         "description": "Option in the expiry select: the entry expires one week after the save."
     },
     "expiry_preset_2w": {
-        "message": "2 weeks",
+        "message": "2 týždne",
         "description": "Option in the expiry select: the entry expires two weeks after the save."
     },
     "expiry_preset_1m": {
-        "message": "1 month",
+        "message": "1 mesiac",
         "description": "Option in the expiry select: the entry expires one calendar month after the save."
     },
     "expiry_preset_3m": {
-        "message": "3 months",
+        "message": "3 mesiace",
         "description": "Option in the expiry select: the entry expires three calendar months after the save."
     },
     "expiry_preset_6m": {
-        "message": "6 months",
+        "message": "6 mesiacov",
         "description": "Option in the expiry select: the entry expires six calendar months after the save."
     },
     "expiry_preset_1y": {
-        "message": "1 year",
+        "message": "1 rok",
         "description": "Option in the expiry select: the entry expires one year after the save."
     },
     "expiry_hint": {
-        "message": "Expires on $1",
+        "message": "Vyprší dňa $1",
         "description": "Hint under the expiry select when a preset is chosen. $1 is the local date the entry will expire on."
     },
     "expiry_current": {
@@ -1168,11 +1168,11 @@
         "description": "Heading when Kee already has a passkey for this account on this site."
     },
     "passkey_consent_site_label": {
-        "message": "Website",
+        "message": "Webová stránka",
         "description": "Label above the website address in the passkey consent window."
     },
     "passkey_consent_secure": {
-        "message": "Secure site",
+        "message": "Zabezpečená stránka",
         "description": "Label on the chip that shows the website connection is secure."
     },
     "passkey_consent_rpid_label": {
@@ -1192,7 +1192,7 @@
         "description": "Heading above names supplied by the website in the passkey consent window."
     },
     "passkey_consent_site_name": {
-        "message": "Site name: $1",
+        "message": "Názov stránky: $1",
         "description": "A name supplied by the website. $1 is the name."
     },
     "passkey_consent_account_name": {
@@ -1200,7 +1200,7 @@
         "description": "A user name supplied by the website. $1 is the name."
     },
     "passkey_consent_display_name": {
-        "message": "Display name: $1",
+        "message": "Zobrazované meno: $1",
         "description": "A display name supplied by the website. $1 is the name."
     },
     "passkey_consent_excluded_message": {
@@ -1224,7 +1224,7 @@
         "description": "Name of one passkey in the list: entry title and user name. $1 is the title, $2 the user name."
     },
     "passkey_consent_candidate_detail": {
-        "message": "$1, group $2, created $3",
+        "message": "$1, skupina $2, vytvorené dňa $3",
         "description": "Detail line of one passkey in the list. $1 database, $2 group path, $3 creation date."
     },
     "passkey_consent_no_username": {
@@ -1236,7 +1236,7 @@
         "description": "Explains why the main button is disabled at first."
     },
     "passkey_consent_cancel": {
-        "message": "Cancel",
+        "message": "Zrušiť",
         "description": "Button that cancels the passkey request."
     },
     "passkey_consent_use_browser": {
@@ -1252,11 +1252,11 @@
         "description": "Button that saves the new passkey in Kee."
     },
     "passkey_consent_sign_in": {
-        "message": "Sign in",
+        "message": "Prihlásiť sa",
         "description": "Button that signs in with the chosen passkey."
     },
     "passkey_consent_close": {
-        "message": "Close",
+        "message": "Zavrieť",
         "description": "Button that closes the passkey request after an error."
     },
     "passkey_consent_try_browser": {
@@ -1268,7 +1268,7 @@
         "description": "Shown while Kee completes the passkey request."
     },
     "passkey_consent_done": {
-        "message": "Done.",
+        "message": "Hotovo.",
         "description": "Shown when the passkey request is complete."
     },
     "passkey_consent_error": {
